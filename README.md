@@ -1,0 +1,334 @@
+# MUSK
+
+MUSK is a premium communication + social app: messaging, a social feed,
+communities, live audio/video rooms, moments, a team workspace, business
+pages, calls, and an admin portal — in one product.
+
+Branding: navy `#0B1020`, violet `#7857FF`, cyan `#36D6E7`. Dark theme by
+default, with a light theme option. The logo lives at `public/logo.svg`.
+
+> No deployed site URL is published here yet. Do not invent one — add the
+> real Cloudflare Pages / Worker URL once a deployment exists.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | Vite + React 18 + TypeScript + Tailwind CSS 3 + react-router-dom 6 + lucide-react |
+| API | Cloudflare Worker, plain `fetch` handler, zero dependencies (`worker/src/index.ts`) |
+| Database | PostgreSQL 14+ (`db/schema.sql`, versioned in `db/migrations/`) |
+| Media storage | Cloudflare R2 (bucket `musk-media`, binding `MUSK_MEDIA`) |
+| AI | OpenRouter (server-side only, key never leaves the server) |
+| Auth (production) | JWT sessions backed by the `sessions` table; salted password hashes |
+
+## Project structure
+
+```
+musk/
+├── README.md                 # This file
+├── STORE_API.md              # Shared contract for page builders (read first)
+├── package.json              # Frontend scripts and dependencies
+├── index.html                # App entry
+├── vite.config.ts            # Vite config
+├── tailwind.config.js        # Tailwind config (navy / violet / cyan)
+├── wrangler.toml             # Worker config (musk-api, R2 binding, vars)
+├── .env.example              # Environment variable template (no real secrets)
+├── public/
+│   └── logo.svg              # MUSK logo
+├── src/
+│   ├── main.tsx              # React entry
+│   ├── App.tsx               # Router
+│   ├── index.css             # Tailwind + global styles
+│   ├── lib/                  # Store, types, AI helpers, utils
+│   ├── components/           # Shared UI (Avatar, Modal, Btn, Card, ...)
+│   ├── pages/                # App pages (feed, chat, communities, ...)
+│   └── admin/                # Admin portal pages
+├── db/
+│   ├── schema.sql            # Full PostgreSQL schema (source of truth)
+│   └── migrations/
+│       └── 001_initial.sql   # Versioned initial migration (identical content)
+└── worker/
+    ├── tsconfig.json         # Strict TS config for the Worker
+    └── src/
+        └── index.ts          # Cloudflare Worker API (zero dependencies)
+```
+
+## Local development
+
+```bash
+npm install
+npm run dev        # Vite dev server (frontend only, demo data in the browser)
+npm run build      # tsc + vite build — must pass before any deploy
+npm run preview    # Preview the production build locally on port 4173
+```
+
+The frontend runs entirely on demo data stored locally in the browser. The
+Worker in `worker/` is the API contract for the production backend; it is
+not required to run the frontend demo.
+
+### Demo accounts (demo-only)
+
+These accounts exist only in the frontend demo store. They are **not**
+real accounts, they have no backend, and they must never be used as
+production credentials.
+
+| Account | Email | Password |
+| --- | --- | --- |
+| Demo user | `demo@musk.app` | `Demo1234!` |
+| Demo admin | `admin@musk.app` | `Admin1234!` |
+
+## Features
+
+### Chat
+Direct messages and group chats, text / image / file / voice messages,
+replies, reactions, read receipts, editing and deletion, mute and archive,
+message forwarding, and group creation.
+
+### Feed
+Posts with text and images, likes, emoji reactions, reposts, saves,
+comments, polls with timed voting, reporting, and community/channel posts.
+
+### Communities
+Create and join communities, member roles (owner / admin / member),
+text and announcement channels, and member management.
+
+### Live rooms
+Audio and video rooms, scheduled or live now, with hosts, speakers and
+audience, hand-raising, and in-room chat.
+
+### Moments
+Ephemeral posts (text or image) that expire after 24 hours, with an
+audience of everyone, followers, or close friends.
+
+### Workspace
+Teams, projects, kanban tasks (todo / doing / done), assignees and due
+dates, project notes, and team files stored in R2.
+
+### Business
+Business pages with categories, member teams, announcements, and a
+verification flow (`none` → `pending` → `verified` / `rejected`).
+
+### Calls
+Audio and video calls (via `getUserMedia` in the demo), call history with
+direction, duration, and missed-call flags.
+
+### Notifications
+Likes, follows, messages, mentions, announcements, and live-room alerts,
+with per-user notification preferences.
+
+### Admin
+User management (suspend / activate / verify / change role), report
+resolution, verification decisions, announcements and broadcasts, audit
+log, API keys, feature flags, and AI configuration. See
+[Admin provisioning](#admin-provisioning) below.
+
+### AI
+An in-app assistant, post summaries, translation, and rewriting. In the
+demo these run locally in the browser; in production they call OpenRouter
+server-side through the Worker, using the model configured in `ai_config`.
+
+### Subscriptions
+Plans seeded by the schema: **Free $0**, **Plus $9/month**, **Pro
+$19/month**. Subscriptions link a user to a plan; billing itself is not
+implemented — integrate a payment provider before charging anyone.
+
+## Database setup
+
+PostgreSQL 14+ is required (`pgcrypto`, `citext`).
+
+```bash
+# Fresh database — apply the schema (source of truth):
+psql "$DATABASE_URL" -f db/schema.sql
+
+# …or apply the versioned migration instead (identical content).
+# Do not apply both to the same database for the initial load.
+psql "$DATABASE_URL" -f db/migrations/001_initial.sql
+```
+
+The schema covers: `users`, `sessions`, `conversations`,
+`conversation_members`, `messages`, `message_reactions`, `message_reads`,
+`posts`, `post_likes`, `post_reactions`, `post_reposts`, `post_saves`,
+`comments`, `polls`, `poll_options`, `poll_votes`, `communities`,
+`community_members`, `channels`, `live_rooms`, `live_room_participants`,
+`live_room_messages`, `moments`, `teams`, `team_members`, `projects`,
+`tasks`, `team_files`, `businesses`, `business_members`,
+`business_announcements`, `notifications`, `notification_preferences`,
+`calls`, `reports`, `audit_logs`, `api_keys`, `announcements`,
+`feature_flags`, `ai_config`, `plans`, `subscriptions`,
+`verification_requests`, `follows`, and `blocks`.
+
+It includes `updated_at` triggers, indexes on every foreign key plus
+`created_at DESC`, a `(user_id, read)` index for notifications, a
+`(conversation_id, created_at)` index for messages, and a GIN full-text
+index on posts. Row Level Security is documented as commented SQL in
+`db/schema.sql`: RLS is **not** enabled by default because the Worker
+connects with a single service role and enforces authorisation in
+application code. If Postgres is ever exposed directly to clients, enable
+RLS and add the example policies from the schema comments first.
+
+Seed data applied by the schema: the three plans (Free $0, Plus $9,
+Pro $19), the default feature flags (`liveRooms`, `moments`,
+`aiAssistant`, `business`, `workspace`, `calls`, `polls`), and a single
+`ai_config` row (default model `anthropic/claude-3.5-sonnet`, AI disabled
+by default).
+
+### Migrations
+
+New schema changes go in `db/migrations/NNN_description.sql` in order,
+and the change is also reflected in `db/schema.sql` so a fresh install
+stays equivalent to a migrated one. Never edit `001_initial.sql` after it
+has been applied to a shared database — write a new migration instead.
+
+## Worker deploy (API)
+
+The Worker is a zero-dependency TypeScript `fetch` handler. It provides
+CORS with preflight, JSON body parsing, a `{ ok: false, error }` error
+envelope, in-memory per-IP rate limiting (100 req/min, `429` with
+`Retry-After`), request logging, and Bearer-token auth parsing.
+
+Routes: `GET /health`, `GET /api/feed`, `GET /api/conversations`,
+`POST /api/messages`, `GET /api/posts`, `POST /api/posts`,
+`GET /api/communities`, `POST /api/communities`, `GET /api/live`,
+`GET /api/notifications`, `GET /api/admin/overview`,
+`POST /api/admin/announcements`, `GET /api/admin/audit-log`. Unknown
+routes return `404` JSON. List endpoints accept `?page&limit` (max
+`limit` 100) and return `{ ok: true, data, page, limit }`.
+
+```bash
+# From the repo root. Requires Wrangler (npx wrangler) and a Cloudflare login.
+npx wrangler deploy
+
+# Type-check the Worker (no install needed — TypeScript is already a devDependency):
+npx tsc -p worker/tsconfig.json --noEmit
+```
+
+### Secrets
+
+Set every secret with `wrangler secret put <NAME>` — never put real values
+in `wrangler.toml`, `.env`, or the repo.
+
+| Secret / var | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string (via Hyperdrive in production) |
+| `OPENROUTER_API_KEY` | OpenRouter API key (server-side AI only) |
+| `JWT_SECRET` | Secret used to sign/verify session JWTs |
+| `ADMIN_SETUP_TOKEN` | One-time token for first-admin provisioning (see below) |
+| `DEMO_MODE` | `vars` value, `"false"` in production; `"true"` only for local demo |
+| `MUSK_MEDIA` | R2 binding, bucket `musk-media` (already in `wrangler.toml`) |
+
+## Cloudflare Pages deploy (frontend)
+
+- **Build command:** `npm run build`
+- **Build output directory:** `dist`
+- **Framework preset:** Vite (or none, with the command above)
+- **Environment variables:** copy the public-safe values from
+  `.env.example` as needed. Do **not** put `DATABASE_URL`,
+  `OPENROUTER_API_KEY`, `JWT_SECRET`, or `ADMIN_SETUP_TOKEN` in Pages
+  environment variables — those belong to the Worker as secrets.
+
+## R2 setup
+
+1. In the Cloudflare dashboard, create an R2 bucket named `musk-media`.
+2. The binding is already declared in `wrangler.toml`:
+   `[[r2_buckets]] binding = "MUSK_MEDIA", bucket_name = "musk-media"`.
+3. Uploads go through the Worker, which stores the object under a
+   generated key and records only that key (`team_files.r2_key`,
+   `messages.attachment_url`, `posts.image_url`) in the database.
+4. If public reads are needed, serve media through a Worker route or a
+   public R2 domain — do not hand out raw R2 credentials to the frontend.
+
+## Admin provisioning
+
+There is **no hardcoded admin password** anywhere in this repo. The demo
+admin credentials (`admin@musk.app` / `Admin1234!`) work only in the
+frontend demo store and must never be treated as a production admin.
+
+To create the first real admin:
+
+1. Set `ADMIN_SETUP_TOKEN` as a Worker secret to a long random value:
+   `wrangler secret put ADMIN_SETUP_TOKEN`.
+2. Use the one-time `/admin/setup` flow with that token to create the
+   first admin account (the endpoint validates the token, creates the
+   admin user, and the token should then be rotated / removed).
+3. All later admin changes (role changes, suspension, verification) happen
+   through the admin portal by an existing admin, and every action is
+   written to `audit_logs`.
+
+If the setup token is lost or leaked, rotate it with
+`wrangler secret put ADMIN_SETUP_TOKEN` and re-run provisioning.
+
+## Security notes
+
+- Passwords are stored as hashes only (`users.password_hash`). In the
+  frontend demo, hashing is salted SHA-256 for illustration; production
+  must use a slow password hash (bcrypt / argon2 / scrypt) — never plain
+  SHA-256 and never plaintext.
+- Production sessions are JWTs verified server-side (`JWT_SECRET`) and
+  backed by the `sessions` table (refresh-token hashes, expiry, device,
+  IP, location). Sessions can be revoked per device.
+- No secrets in the frontend or `localStorage`. The OpenRouter key is
+  session-only in the demo (kept in memory, never persisted) and
+  server-side only in production.
+- The Worker rate-limits per IP (100 req/min) and validates every write:
+  message/post text is 1–5000 characters, `conversationId` is required,
+  community names are 1–100 characters, and so on. Validate again at the
+  database layer (the schema has matching `CHECK` constraints).
+- Admin routes require a session whose role is `admin`; other roles get
+  `403`. Audit every admin action.
+- Never log tokens, passwords, or API keys. API keys are shown once at
+  creation and stored only as hashes (`api_keys.key_hash`).
+- Keep `DEMO_MODE="false"` in every deployed environment. Demo mode
+  accepts the literal token `demo-session` and must never be enabled
+  outside local development.
+
+## Environment variables
+
+| Variable | Where | Required | Notes |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | Worker secret / local | Yes (prod) | PostgreSQL connection string |
+| `R2_ACCOUNT_ID` | Local / deploy tooling | For R2 uploads | See `.env.example` |
+| `R2_ACCESS_KEY_ID` | Secret | For R2 uploads | Server-side only |
+| `R2_SECRET_ACCESS_KEY` | Secret | For R2 uploads | Server-side only |
+| `R2_BUCKET` | Var | Yes | `musk-media` |
+| `R2_PUBLIC_URL` | Var | Optional | Public media base URL, if used |
+| `OPENROUTER_API_KEY` | Worker secret | For AI | Server-side only |
+| `OPENROUTER_DEFAULT_MODEL` | Var | Optional | Default `anthropic/claude-3.5-sonnet` |
+| `JWT_SECRET` | Worker secret | Yes (prod) | Long random secret |
+| `ADMIN_SETUP_TOKEN` | Worker secret | First admin only | One-time, rotate after use |
+| `DEMO_MODE` | Worker var | No | `"false"` in production |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Secrets | For push | Only if push is enabled |
+
+Copy `.env.example` to `.env` for local values. Never commit a real
+`.env` — it is gitignored.
+
+## Known demo limitations
+
+- All data in the frontend demo is local sample data in the browser.
+  Nothing is saved to a server, and refreshing / resetting demo data
+  restores the seed state.
+- The OpenRouter key is session-only in the demo: it is kept in memory,
+  never persisted, and AI calls fall back to local in-browser helpers
+  without a key.
+- Calls use `getUserMedia` for local camera/microphone; there is no real
+  signalling server or peer connection in the demo.
+- Real-time updates (new messages, live rooms, notifications) are
+  simulated in the demo; production needs WebSockets / Durable Objects
+  or polling against the Worker.
+- The Worker returns sample-shaped (empty) lists until it is wired to the
+  database — see the production-wiring comment at the top of
+  `worker/src/index.ts`.
+- Subscriptions exist as data only; no payment provider is integrated.
+
+## Troubleshooting
+
+| Symptom | Likely cause / fix |
+| --- | --- |
+| `npm run build` fails on types | Run `npx tsc -b` and fix the reported file; do not skip the type-check |
+| Worker returns `401` | No (or an invalid) `Authorization: Bearer <token>` header; in demo mode use `demo-session` only with `DEMO_MODE="true"` |
+| Worker returns `403` on `/api/admin/*` | The session user is not an admin |
+| Worker returns `429` | Per-IP rate limit (100 req/min) — wait for the `Retry-After` seconds |
+| `psql: extension "citext" does not exist` | The Postgres user lacks permission to create extensions; ask the DB admin or use a managed Postgres that allows it |
+| Schema apply fails on a re-run | Re-running `schema.sql` is mostly idempotent (`IF NOT EXISTS` / `ON CONFLICT`), but enum creation and triggers are guarded — check the first error line, not the last |
+| Pages build succeeds but the app is blank | Check the build output is `dist` and that `npm run build` passes locally first |
+| Media uploads fail | Check the `MUSK_MEDIA` R2 binding and that the bucket `musk-media` exists |
+| Demo login fails | Demo accounts only work in the frontend demo; check the exact email/password, including case |
