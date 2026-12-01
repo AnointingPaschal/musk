@@ -7,8 +7,8 @@ pages, calls, and an admin portal — in one product.
 Branding: navy `#0B1020`, violet `#7857FF`, cyan `#36D6E7`. Dark theme by
 default, with a light theme option. The logo lives at `public/logo.svg`.
 
-> No deployed site URL is published here yet. Do not invent one — add the
-> real Cloudflare Pages / Worker URL once a deployment exists.
+Live site: https://musk-6gh.pages.dev/ — Cloudflare Pages, GitHub-connected
+(`AnointingPaschal/musk`, `main` branch, `npm run build` → `dist`).
 
 ## Tech stack
 
