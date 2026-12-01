@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { AccountList, AppState, Article, BookmarkCollection, Bot, BroadcastChannel, DevApp, FollowRequest, Invoice, MediaFile, Message, MuskEvent, MuskNotification, Post, SupportTicket, User, Webhook } from './types'
 import { buildSeed } from './seed'
 import { DEMO_CREDENTIALS, sha256Hex, uid, nowIso } from './utils'
+import { useUiStore } from './uiStore'
 
 export interface Toast { id: string; title: string; body?: string; kind: 'success' | 'error' | 'info' }
 
@@ -13,6 +14,10 @@ const resetCodes = new Map<string, string>()
 const verifyCodes = new Map<string, string>()
 
 const STORAGE_KEY = 'musk-state-v2'
+
+// Monthly AI credit allowance per plan. Free has no AI credits; Pro and
+// Business get a monthly allowance. Used credits live in state.aiCreditsUsed.
+export const PLAN_AI_CREDITS: Record<string, number> = { 'plan-free': 0, 'plan-pro': 100, 'plan-business': 500 }
 
 // Old persisted state lacks the fields added later. Merge the seed defaults
 // for any missing array/object field so an old localStorage copy never
@@ -39,7 +44,10 @@ function mergeWithSeed(parsed: Partial<AppState>): AppState {
   if (merged.settings.theme !== 'dark' && merged.settings.theme !== 'light') merged.settings.theme = seed.settings.theme
   // Old users lack the new privacy fields — fill them from the seed defaults.
   const defaultPrivacy = seed.users[0]?.privacy
-  if (defaultPrivacy) merged.users = merged.users.map((u) => ({ ...u, privacy: { ...defaultPrivacy, ...(u.privacy ?? {}) } }))
+  if (defaultPrivacy) merged.users = merged.users.map((u) => ({ ...u, onboardingComplete: u.onboardingComplete ?? true, interests: u.interests ?? [], privacy: { ...defaultPrivacy, ...(u.privacy ?? {}) } }))
+  // Old plans lack entitlements — fill them from the seed plan with the same id.
+  merged.plans = merged.plans.map((p) => ({ ...p, entitlements: p.entitlements ?? seed.plans.find((sp) => sp.id === p.id)?.entitlements ?? [] }))
+  if (typeof merged.aiCreditsUsed !== 'number') merged.aiCreditsUsed = seed.aiCreditsUsed
   // Old communities / businesses lack the new fields — fill the required ones.
   merged.communities = merged.communities.map((c) => ({ ...c, isPrivate: c.isPrivate ?? false, rules: c.rules ?? [], joinQuestions: c.joinQuestions ?? [], bannedIds: c.bannedIds ?? [], mutedIds: c.mutedIds ?? [] }))
   merged.businesses = merged.businesses.map((b) => ({ ...b, catalogue: b.catalogue ?? [], labels: b.labels ?? [] }))
@@ -78,6 +86,7 @@ export interface StoreApi {
   setAiKey: (k: string) => void
   // profile / social
   updateProfile: (patch: Partial<User>) => void
+  completeOnboarding: (patch: Partial<User>) => void
   follow: (userId: string) => void
   unfollow: (userId: string) => void
   blockUser: (userId: string) => void
@@ -141,6 +150,7 @@ export interface StoreApi {
   // settings / account
   setTheme: (t: 'dark' | 'light') => void
   setAccent: (a: 'navy' | 'royal' | 'slate') => void
+  setSidebarCollapsed: (v: boolean) => void
   // articles
   createArticle: (title: string, body: string, opts?: { excerpt?: string; tags?: string[]; coverUrl?: string; status?: Article['status']; scheduledAt?: string }) => string
   updateArticle: (id: string, patch: Partial<Article>) => void
@@ -183,6 +193,7 @@ export interface StoreApi {
   setTicketStatus: (id: string, status: SupportTicket['status']) => void
   // plans / billing
   selectPlan: (planId: string) => void
+  cancelPlan: () => void
   addInvoice: (userId: string, planId: string, amount: number, status: Invoice['status']) => string
   // social extras
   pinPost: (id: string) => void
@@ -239,7 +250,10 @@ export function useMe(): User | null {
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(loadState)
-  const [toasts, setToasts] = useState<Toast[]>([])
+  // Toasts live in the Zustand UI slice (src/lib/uiStore.ts); the context
+  // API below exposes them unchanged, so pages keep using `useStore()`.
+  const uiToasts = useUiStore((s) => s.toasts)
+  const uiTheme = useUiStore((s) => s.theme)
   const [aiKey, setAiKeyState] = useState('')
   const stateRef = useRef(state)
   stateRef.current = state
@@ -261,12 +275,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => fn(prev))
   }, [])
 
+  // Theme is mirrored between the Zustand UI slice and this store's
+  // `settings.theme` (which owns persistence + the dark class). Either
+  // side may change first; each effect only writes when the two differ,
+  // so they converge in one pass and never loop.
+  useEffect(() => {
+    if (uiTheme !== stateRef.current.settings.theme) {
+      setState((prev) => (prev.settings.theme === uiTheme ? prev : { ...prev, settings: { ...prev.settings, theme: uiTheme } }))
+    }
+  }, [uiTheme])
+  useEffect(() => {
+    if (useUiStore.getState().theme !== state.settings.theme) useUiStore.getState().setTheme(state.settings.theme)
+  }, [state.settings.theme])
+
+  // Current session id mirrors the signed-in state in the Zustand slice
+  // (memory-only; the sessions themselves live in AppState).
+  useEffect(() => {
+    const ui = useUiStore.getState()
+    if (state.currentUserId) {
+      const current = state.sessions.find((s) => s.current)?.id ?? null
+      if (ui.currentSessionId !== current) ui.setCurrentSessionId(current)
+    } else if (ui.currentSessionId !== null) {
+      ui.setCurrentSessionId(null)
+    }
+  }, [state.currentUserId, state.sessions])
+
+  // Toasts delegate to the Zustand slice (auto-dismiss lives there).
   const pushToast = useCallback((t: Omit<Toast, 'id'>) => {
-    const id = uid()
-    setToasts((prev) => [...prev.slice(-3), { ...t, id }])
-    window.setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), 4200)
+    useUiStore.getState().pushToast(t)
   }, [])
-  const dismissToast = useCallback((id: string) => setToasts((prev) => prev.filter((x) => x.id !== id)), [])
+  const dismissToast = useCallback((id: string) => useUiStore.getState().dismissToast(id), [])
 
   const me = useMemo(() => state.users.find((u) => u.id === state.currentUserId) ?? null, [state.users, state.currentUserId])
 
@@ -284,7 +322,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const api: StoreApi = useMemo(() => {
     const needMe = () => stateRef.current.users.find((u) => u.id === stateRef.current.currentUserId)
     return {
-      state, me, toasts, pushToast, dismissToast, notify, adminAction,
+      state, me, toasts: uiToasts, pushToast, dismissToast, notify, adminAction,
       aiKey, setAiKey: setAiKeyState,
 
       login: async (email, password) => {
@@ -318,7 +356,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const colors = ['#142B4A', '#2864DC', '#64748B', '#1E3A5F', '#3B5B7A']
         update((s) => ({
           ...s,
-          users: [...s.users, { id, username: cleanUser, displayName: displayName.trim(), email: cleanEmail, bio: '', avatarColor: colors[s.users.length % colors.length], verified: false, online: true, role: 'user', status: 'active', followers: [], following: [], blocked: [], privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone', allowMentions: 'everyone', showActivity: true, discoverable: true }, createdAt: nowIso(), lastSeen: nowIso() }],
+          users: [...s.users, { id, username: cleanUser, displayName: displayName.trim(), email: cleanEmail, bio: '', avatarColor: colors[s.users.length % colors.length], verified: false, online: true, role: 'user', status: 'active', followers: [], following: [], blocked: [], onboardingComplete: false, interests: [], privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone', allowMentions: 'everyone', showActivity: true, discoverable: true }, createdAt: nowIso(), lastSeen: nowIso() }],
           currentUserId: id,
         }))
         return { ok: true, verifyCode: code }
@@ -370,6 +408,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateProfile: (patch) => {
         const m = needMe(); if (!m) return
         update((s) => ({ ...s, users: s.users.map((u) => (u.id === m.id ? { ...u, ...patch } : u)) }))
+      },
+      completeOnboarding: (patch) => {
+        const m = needMe(); if (!m) return
+        update((s) => ({ ...s, users: s.users.map((u) => (u.id === m.id ? { ...u, ...patch, onboardingComplete: true } : u)) }))
       },
       follow: (userId) => {
         const m = needMe(); if (!m || m.id === userId) return
@@ -600,8 +642,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       addCall: (peerId, kind, direction, durationSec, missed) => update((s) => ({ ...s, calls: [{ id: uid(), peerId, kind, direction, durationSec, missed, createdAt: nowIso() }, ...s.calls] })),
 
-      setTheme: (t) => update((s) => ({ ...s, settings: { ...s.settings, theme: t } })),
+      setTheme: (t) => {
+        // Write both sides of the mirrored theme (see the sync effects
+        // above); the context write persists it and toggles the dark class.
+        useUiStore.getState().setTheme(t)
+        update((s) => ({ ...s, settings: { ...s.settings, theme: t } }))
+      },
       setAccent: (a) => update((s) => ({ ...s, settings: { ...s.settings, accent: a } })),
+      setSidebarCollapsed: (v) => update((s) => ({ ...s, settings: { ...s.settings, sidebarCollapsed: v } })),
       setTwoFactor: (v) => update((s) => ({ ...s, settings: { ...s.settings, twoFactor: v } })),
       revokeSession: (id) => update((s) => ({ ...s, sessions: s.sessions.filter((x) => x.id !== id) })),
       deleteAccount: () => {
@@ -820,14 +868,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const m = needMe(); if (!m) return
         const plan = stateRef.current.plans.find((p) => p.id === planId)
         if (!plan) return
+        const isPaid = plan.priceMonthly > 0
         update((s) => ({
           ...s,
           myPlanId: planId,
           subscribers: s.subscribers.some((sub) => sub.userId === m.id)
-            ? s.subscribers.map((sub) => (sub.userId === m.id ? { ...sub, planId, active: true } : sub))
-            : [...s.subscribers, { id: uid(), userId: m.id, planId, since: nowIso(), active: true }],
+            ? s.subscribers.map((sub) => (sub.userId === m.id ? { ...sub, planId, active: isPaid } : sub))
+            : [...s.subscribers, { id: uid(), userId: m.id, planId, since: nowIso(), active: isPaid }],
+          // Demo billing: a paid plan writes a paid invoice, so the plan
+          // change shows up in Settings → Billing history and in Admin →
+          // Billing. Free has no charge and no invoice.
+          invoices: isPaid
+            ? [{ id: uid(), userId: m.id, planId, amount: plan.priceMonthly, status: 'paid' as const, createdAt: nowIso() }, ...s.invoices]
+            : s.invoices,
         }))
-        pushToast({ title: `Switched to ${plan.name}`, kind: 'success' })
+        pushToast({ title: `Switched to ${plan.name}`, body: isPaid ? `Demo billing — $${plan.priceMonthly}/month, no real payment taken.` : 'Free forever.', kind: 'success' })
+      },
+      cancelPlan: () => {
+        const m = needMe(); if (!m) return
+        if (stateRef.current.myPlanId === 'plan-free') return
+        update((s) => ({
+          ...s,
+          myPlanId: 'plan-free',
+          subscribers: s.subscribers.map((sub) => (sub.userId === m.id ? { ...sub, planId: 'plan-free', active: false } : sub)),
+        }))
+        pushToast({ title: 'Plan cancelled', body: 'You are back on the Free plan. Your messages, communities and data stay yours.', kind: 'success' })
       },
       addInvoice: (userId, planId, amount, status) => {
         const id = uid()
@@ -944,7 +1009,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, me, toasts, pushToast, dismissToast, notify, adminAction, aiKey, update])
+  }, [state, me, uiToasts, pushToast, dismissToast, notify, adminAction, aiKey, update])
 
   return <StoreCtx.Provider value={api}>{children}</StoreCtx.Provider>
 }

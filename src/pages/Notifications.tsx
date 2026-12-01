@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AtSign, Bell, BellOff, Briefcase, CheckCheck, Clock, Heart, Megaphone, MessageCircle, Radio, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react'
 import { useStore } from '../lib/store'
+import { useNotifications } from '../lib/queries'
 import { cx, timeAgo } from '../lib/utils'
-import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, PageHeader, Toggle } from '../components/ui'
+import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, PageHeader, Skeleton, Toggle } from '../components/ui'
 import type { MuskNotification } from '../lib/types'
 
 type CategoryId = 'followers' | 'mentions' | 'likes' | 'replies' | 'reposts' | 'messages' | 'announcements' | 'live' | 'workspace' | 'business' | 'security'
@@ -67,12 +68,12 @@ export default function NotificationsPage() {
   const [qhEnd, setQhEnd] = useState(state.quietHours.end)
   const [qhSaved, setQhSaved] = useState(false)
 
-  const mine = useMemo(() => {
-    if (!me) return []
-    return state.notifications
-      .filter((n) => n.userId === me.id)
-      .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
-  }, [state.notifications, me])
+  // Notifications come through TanStack Query (src/lib/queries.ts); the
+  // queryFn is the demo wrapper in src/lib/api.ts. Marking read / muting
+  // categories / quiet hours still go through the context store, and the
+  // query refetches because its key carries a notifications signature.
+  const notifQuery = useNotifications()
+  const mine = useMemo(() => notifQuery.data ?? [], [notifQuery.data])
 
   const unreadCount = mine.filter((n) => !n.read).length
   const muted = state.mutedCategories
@@ -179,7 +180,28 @@ export default function NotificationsPage() {
         </p>
       )}
 
-      {groups.length === 0 ? (
+      {notifQuery.isPending && (
+        <div className="space-y-3" aria-label="Loading notifications">
+          {[0, 1, 2].map((i) => (
+            <Card key={i} className="p-4">
+              <div className="flex gap-3"><Skeleton className="h-11 w-11 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-full" /></div></div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {notifQuery.isError && (
+        <Card>
+          <EmptyState
+            icon={<Bell size={26} />}
+            title="Could not load notifications"
+            body="Something went wrong while loading your notifications. Try again."
+            action={<Btn onClick={() => void notifQuery.refetch()}>Try again</Btn>}
+          />
+        </Card>
+      )}
+
+      {!notifQuery.isPending && !notifQuery.isError && groups.length === 0 ? (
         <Card>
           <EmptyState
             icon={<Bell size={26} />}

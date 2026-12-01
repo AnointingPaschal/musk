@@ -18,9 +18,11 @@ Live site: https://musk-6gh.pages.dev/ — Cloudflare Pages, GitHub-connected
 | Layer | Technology |
 | --- | --- |
 | Frontend | Vite + React 18 + TypeScript + Tailwind CSS 3 + react-router-dom 6 + lucide-react |
-| API | Cloudflare Worker, plain `fetch` handler, zero dependencies (`worker/src/index.ts`) |
-| Database | PostgreSQL 14+ (`db/schema.sql`, versioned in `db/migrations/`) |
+| API | Cloudflare Worker, plain `fetch` handler, zero dependencies (`worker/src/index.ts` + `worker/src/rooms.ts` Durable Object) |
+| Database | PostgreSQL 14+ (`db/schema.sql`, versioned in `db/migrations/`), via Hyperdrive in production (binding `HYPERDRIVE`, see below) |
 | Media storage | Cloudflare R2 (bucket `musk-media`, binding `MUSK_MEDIA`) |
+| Live rooms | Cloudflare Durable Objects (`RoomDurableObject`, binding `MUSK_ROOMS`) |
+| Background jobs | Cloudflare Queues (`musk-jobs`, binding `MUSK_JOBS`) |
 | AI | OpenRouter (server-side only, key never leaves the server) |
 | Auth (production) | JWT sessions backed by the `sessions` table; salted password hashes |
 
@@ -53,7 +55,8 @@ musk/
 └── worker/
     ├── tsconfig.json         # Strict TS config for the Worker
     └── src/
-        └── index.ts          # Cloudflare Worker API (zero dependencies)
+        ├── index.ts          # Cloudflare Worker API (zero dependencies)
+        └── rooms.ts          # Live-room Durable Object (WebSocket rooms)
 ```
 
 ## Local development
@@ -238,7 +241,8 @@ envelope, in-memory per-IP rate limiting (100 req/min, `429` with
 Routes: `GET /health`, `GET /api/docs`, `GET /api/feed`,
 `GET /api/conversations`, `POST /api/messages`, `GET /api/posts`,
 `POST /api/posts`, `GET /api/communities`, `POST /api/communities`,
-`GET /api/live`, `GET /api/notifications`, `GET /api/articles`,
+`GET /api/live`, `GET /api/live/:id/ws` (WebSocket, Durable Object),
+`GET /api/notifications`, `GET /api/articles`,
 `POST /api/articles`, `GET /api/events`, `POST /api/events`,
 `GET /api/channels`, `POST /api/channels`, `GET /api/developer/apps`,
 `POST /api/developer/apps`, `POST /api/developer/apps/:id/suspend`,
@@ -251,8 +255,69 @@ endpoints accept `?page&limit` (max `limit` 100) and return
 `{ ok: true, data, page, limit }`. All writes are validated (lengths,
 ISO dates, https redirect URIs, known scopes, media kind/size).
 
+### API versioning
+
+Every `/api/...` route is also served under `/api/v1/...` — same
+handlers, same validation, pagination, rate limiting and auth; the
+Worker strips the `/api/v1` prefix before routing. `GET /api/docs`
+(and `GET /api/v1/docs`) lists every route under both prefixes, with
+`version` and `apiVersion: "v1"` in the response. New routes must be
+added once (under `/api/...`) — the `/api/v1/...` mirror is automatic.
+`/api/...` stays working unchanged; clients should move to `/api/v1/...`.
+
+### Live rooms (Durable Objects)
+
+`GET /api/live/:id/ws` (and `/api/v1/live/:id/ws`) forwards to the
+`RoomDurableObject` (`worker/src/rooms.ts`, binding `MUSK_ROOMS`) via
+`idFromName(roomId)` — one object instance per room. A WebSocket upgrade
+returns `101` and joins the room; a plain `GET` returns a presence
+snapshot `{ ok: true, room, connections }`. Client frames are JSON text:
+`{ "type": "ping" }` → `pong` (sender only),
+`{ "type": "message", "text": "..." }` (1–5000 chars) → broadcast to all
+connected sockets, anything else → `{ "type": "error", ... }` (sender
+only). Join/leave broadcasts `{ "type": "presence", "room", "connections" }`.
+Rooms are public to join; if they ever become members-only, enforce the
+session in the Worker route before forwarding. Messages are not persisted
+by the object — append chat lines to `live_room_messages` from the Worker
+or a queue consumer. The `[[migrations]] tag = "v1"` entry in
+`wrangler.toml` registers the class (`new_sqlite_classes`); bump the tag
+whenever a new Durable Object class is added.
+
+### Background jobs (Queues)
+
+Producers send jobs with `env.MUSK_JOBS.send({ type, ... })` to the
+`musk-jobs` queue; the Worker's `queue(batch, env)` handler consumes
+them. Job types: `email`, `notification`, `media` — each is logged and
+marked processed (`batch.ackAll()`); **no external send happens in the
+stub**. Unknown types are logged as `unknown-type` and acked so a bad
+producer cannot poison the queue. The queue must exist before deploy
+(see commands below). Real per-type work (mail provider, notification
+fan-out, R2 post-upload steps) goes in the `queue()` handler — see the
+comments there.
+
+### Hyperdrive (Postgres) and DATABASE_URL
+
+`DATABASE_URL` is the PostgreSQL connection string: it is used to create
+the Hyperdrive config and for local `psql` / migrations, and it is **not**
+a Worker secret the code reads at runtime in production. Production reads
+go through the Hyperdrive binding `HYPERDRIVE` (`env.HYPERDRIVE` in
+`worker/src/index.ts`, currently optional). The binding is commented out
+in `wrangler.toml` until a real config exists — create it, paste the
+returned id, uncomment the block, redeploy. Until then the Worker still
+returns sample-shaped data and does not query Postgres (see the
+production-wiring comment at the top of `worker/src/index.ts`).
+
 ```bash
 # From the repo root. Requires Wrangler (npx wrangler) and a Cloudflare login.
+
+# One-time setup — run in this order:
+npx wrangler r2 bucket create musk-media
+npx wrangler queues create musk-jobs
+npx wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"
+# ^ copy the returned Hyperdrive id into wrangler.toml ([[hyperdrive]] id),
+#   uncomment that block, then deploy. Do NOT invent an id.
+
+# Deploy the Worker (also applies the Durable Object migration, tag "v1"):
 npx wrangler deploy
 
 # Type-check the Worker (no install needed — TypeScript is already a devDependency):
@@ -272,6 +337,9 @@ in `wrangler.toml`, `.env`, or the repo.
 | `ADMIN_SETUP_TOKEN` | One-time token for first-admin provisioning (see below) |
 | `DEMO_MODE` | `vars` value, `"false"` in production; `"true"` only for local demo |
 | `MUSK_MEDIA` | R2 binding, bucket `musk-media` (already in `wrangler.toml`) |
+| `MUSK_ROOMS` | Durable Object binding, class `RoomDurableObject` (already in `wrangler.toml`, migration tag `v1`) |
+| `MUSK_JOBS` | Queue binding, queue `musk-jobs` — create the queue first: `wrangler queues create musk-jobs` |
+| `HYPERDRIVE` | Hyperdrive binding — TO-BE-CREATED: `wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"`, then paste the real id into `wrangler.toml` and uncomment the block |
 
 ## Cloudflare Pages deploy (frontend)
 
@@ -353,6 +421,8 @@ If the setup token is lost or leaked, rotate it with
 | `JWT_SECRET` | Worker secret | Yes (prod) | Long random secret |
 | `ADMIN_SETUP_TOKEN` | Worker secret | First admin only | One-time, rotate after use |
 | `DEMO_MODE` | Worker var | No | `"false"` in production |
+| `MUSK_JOBS_QUEUE` | Var | No | `musk-jobs` (Queue name; binding `MUSK_JOBS`) |
+| `HYPERDRIVE_ID` | Deploy tooling | For Hyperdrive | Placeholder `REPLACE_WITH_HYPERDRIVE_ID` until created — paste the real id into `wrangler.toml`, never invent one |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Secrets | For push | Only if push is enabled |
 
 Copy `.env.example` to `.env` for local values. Never commit a real
@@ -369,8 +439,10 @@ Copy `.env.example` to `.env` for local values. Never commit a real
 - Calls use `getUserMedia` for local camera/microphone; there is no real
   signalling server or peer connection in the demo.
 - Real-time updates (new messages, live rooms, notifications) are
-  simulated in the demo; production needs WebSockets / Durable Objects
-  or polling against the Worker.
+  simulated in the demo; production live rooms now have a real transport
+  (Durable Object WebSockets via `GET /api/v1/live/:id/ws` — see
+  [Live rooms](#live-rooms-durable-objects)), but message/notification
+  fan-out still needs the database wiring + queue consumers.
 - The Worker returns sample-shaped (empty) lists until it is wired to the
   database — see the production-wiring comment at the top of
   `worker/src/index.ts`.
@@ -388,4 +460,7 @@ Copy `.env.example` to `.env` for local values. Never commit a real
 | Schema apply fails on a re-run | Re-running `schema.sql` is mostly idempotent (`IF NOT EXISTS` / `ON CONFLICT`), but enum creation and triggers are guarded — check the first error line, not the last |
 | Pages build succeeds but the app is blank | Check the build output is `dist` and that `npm run build` passes locally first |
 | Media uploads fail | Check the `MUSK_MEDIA` R2 binding and that the bucket `musk-media` exists |
+| Live-room WebSocket returns `503` | The `MUSK_ROOMS` Durable Object binding is missing — check `[durable_objects]` and the `[[migrations]]` entry in `wrangler.toml`, then redeploy |
+| Queue jobs never run | The queue does not exist yet — run `wrangler queues create musk-jobs`, then redeploy so the `[[queues.consumers]]` entry binds |
+| Deploy fails on the Hyperdrive block | The id is still the `REPLACE_WITH_HYPERDRIVE_ID` placeholder — create the config (`wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"`) and paste the real id, or leave the block commented out |
 | Demo login fails | Demo accounts only work in the frontend demo; check the exact email/password, including case |

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, PageHeader, Skeleton } from '../components/ui'
 import { useStore } from '../lib/store'
+import { getTrendingHashtags } from '../lib/trending'
 import { timeAgo } from '../lib/utils'
 import type { Post } from '../lib/types'
 
@@ -55,16 +56,7 @@ export default function ExplorePage() {
   const [query, setQuery] = useState('')
   const [loading] = useState(false) // data is local; kept for the loading-state contract
 
-  const hashtags = useMemo(() => {
-    const counts = new Map<string, number>()
-    state.posts.forEach((p) => {
-      for (const m of p.text.matchAll(/#([\p{L}\p{N}_-]+)/gu)) {
-        const tag = m[1].toLowerCase()
-        counts.set(tag, (counts.get(tag) ?? 0) + 1)
-      }
-    })
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
-  }, [state.posts])
+  const hashtags = useMemo(() => getTrendingHashtags(state.posts, 10).map(({ tag, count }) => [tag.slice(1), count] as [string, number]), [state.posts])
 
   const popular = useMemo(
     () => [...state.posts].sort((a, b) => (b.likes.length + b.comments.length * 2) - (a.likes.length + a.comments.length * 2)).slice(0, 5),

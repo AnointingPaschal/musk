@@ -32,6 +32,16 @@ export function uid(): string {
   return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4)
 }
 
+/**
+ * Extract hashtags from post text, lowercased and without the leading '#'.
+ * Uses the same Unicode-aware pattern as Explore/Search so every surface
+ * agrees on what counts as a tag (letters, numbers, underscore, hyphen).
+ * Returns every occurrence in order, so callers can count frequencies.
+ */
+export function extractHashtags(text: string): string[] {
+  return [...text.matchAll(/#([\p{L}\p{N}_-]+)/gu)].map((m) => m[1].toLowerCase())
+}
+
 export function nowIso(): string {
   return new Date().toISOString()
 }

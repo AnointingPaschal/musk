@@ -16,6 +16,8 @@ export interface User {
   following: ID[]
   blocked: ID[]
   privacy: { profilePublic: boolean; showOnline: boolean; allowMessages: 'everyone' | 'followers' | 'none'; allowMentions: 'everyone' | 'followers' | 'none'; showActivity: boolean; discoverable: boolean }
+  onboardingComplete: boolean
+  interests: string[]
   createdAt: string
   lastSeen: string
 }
@@ -202,7 +204,7 @@ export interface AuditLogEntry {
 
 export interface ApiKey { id: ID; name: string; prefix: string; hash: string; createdAt: string; lastUsedAt?: string; revoked: boolean }
 export interface Announcement { id: ID; title: string; body: string; createdAt: string; authorId: ID }
-export interface SubscriptionPlan { id: ID; name: string; priceMonthly: number; features: string[] }
+export interface SubscriptionPlan { id: ID; name: string; priceMonthly: number; features: string[]; entitlements: string[] }
 export interface Subscriber { id: ID; userId: ID; planId: ID; since: string; active: boolean }
 
 export interface Article {
@@ -366,6 +368,7 @@ export interface SettingsState {
   accent: 'navy' | 'royal' | 'slate'
   notifications: NotificationPrefs
   twoFactor: boolean
+  sidebarCollapsed: boolean
 }
 
 export interface AppState {
@@ -411,6 +414,7 @@ export interface AppState {
   savedSearches: string[]
   recentSearches: string[]
   myPlanId: string
+  aiCreditsUsed: number
   contactMessages: { id: ID; name: string; email: string; subject: string; body: string; createdAt: string }[]
   textSize: 'normal' | 'large'
   language: 'en' | 'es' | 'fr'

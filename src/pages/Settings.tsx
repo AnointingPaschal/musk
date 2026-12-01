@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Accessibility, Bell, Download, Eye, EyeOff, KeyRound, Languages, Lock, LogOut, Moon, Palette, ShieldAlert, ShieldCheck, Smartphone, Sun, Trash2, UserRound } from 'lucide-react'
-import { useStore } from '../lib/store'
+import { Accessibility, Bell, Check, CreditCard, Download, Eye, EyeOff, Fingerprint, KeyRound, Languages, Lock, LogOut, Moon, Palette, ShieldAlert, ShieldCheck, Smartphone, Sun, Trash2, UserRound, Wallet } from 'lucide-react'
+import { useStore, PLAN_AI_CREDITS } from '../lib/store'
 import { downloadText, timeAgo } from '../lib/utils'
 import { NAV_LABELS, type NavLabelKey } from '../lib/i18n'
 import { Badge, Btn, Card, Input, Label, Modal, PageHeader, Toggle } from '../components/ui'
@@ -26,13 +26,14 @@ const MUTE_CATEGORIES = ['likes', 'follows', 'messages', 'mentions', 'announceme
 
 const TIMEZONES = ['Africa/Lagos', 'UTC', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Singapore', 'Australia/Sydney']
 
-type Section = 'overview' | 'appearance' | 'privacy' | 'security' | 'notifications' | 'devices' | 'blocked' | 'ai' | 'accessibility' | 'danger'
+type Section = 'overview' | 'appearance' | 'privacy' | 'security' | 'notifications' | 'devices' | 'blocked' | 'ai' | 'accessibility' | 'danger' | 'billing'
 
 const SECTIONS: { id: Section; label: string; icon: React.ReactNode }[] = [
   { id: 'overview', label: 'Overview', icon: <UserRound size={15} /> },
   { id: 'appearance', label: 'Appearance', icon: <Palette size={15} /> },
   { id: 'privacy', label: 'Privacy', icon: <Eye size={15} /> },
   { id: 'security', label: 'Security', icon: <ShieldCheck size={15} /> },
+  { id: 'billing', label: 'Billing', icon: <Wallet size={15} /> },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={15} /> },
   { id: 'devices', label: 'Devices', icon: <Smartphone size={15} /> },
   { id: 'blocked', label: 'Blocked', icon: <BanIcon /> },
@@ -55,7 +56,7 @@ function sectionFromLocation(pathname: string, search: string): Section {
 }
 
 export default function SettingsPage() {
-  const { state, me, setTheme, setAccent, setLanguage, setTextSize, setTimezone, setQuietHours, toggleMutedCategory, updateProfile, changePassword, verifyEmail, setTwoFactor, revokeSession, setNotifPref, unblockUser, blockUser, aiKey, setAiKey, resetDemoData, deleteAccount, logout, exportMyData, pushToast } = useStore()
+  const { state, me, setTheme, setAccent, setLanguage, setTextSize, setTimezone, setQuietHours, toggleMutedCategory, updateProfile, changePassword, verifyEmail, setTwoFactor, revokeSession, setNotifPref, unblockUser, blockUser, aiKey, setAiKey, resetDemoData, deleteAccount, logout, exportMyData, pushToast, selectPlan, cancelPlan } = useStore()
   const navigate = useNavigate()
   const location = useLocation()
   const [section, setSection] = useState<Section>(() => sectionFromLocation(location.pathname, location.search))
@@ -76,6 +77,9 @@ export default function SettingsPage() {
   const [verifyInput, setVerifyInput] = useState('')
   const [verifyMsg, setVerifyMsg] = useState('')
   const [blockPick, setBlockPick] = useState('')
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [passkeyMsg, setPasskeyMsg] = useState('')
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
   // No store setting exists for login alerts yet — kept for this session only.
   const [loginAlerts, setLoginAlerts] = useState(true)
 
@@ -135,6 +139,51 @@ export default function SettingsPage() {
     const ok = verifyEmail(me.email, verifyInput.trim())
     setVerifyMsg(ok ? 'Email verified — thank you.' : 'That code does not match. The code is issued when you register; there is no resend in this build yet.')
     if (ok) pushToast({ title: 'Email verified', kind: 'success' })
+  }
+
+  // Passkey registration: a real WebAuthn creation attempt when supported.
+  // No credential material is stored anywhere by MUSK — the passkey stays
+  // in the device's own secure store, and this demo build does not verify
+  // passkeys on sign-in yet, so the result is reported honestly.
+  const passkeySupported = typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined' && window.isSecureContext
+  const handleRegisterPasskey = async () => {
+    setPasskeyMsg('')
+    if (!passkeySupported) {
+      setPasskeyMsg('Passkeys are not supported on this browser/device. Password sign-in and two-step verification above are the available options.')
+      return
+    }
+    setPasskeyBusy(true)
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32))
+      const userId = crypto.getRandomValues(new Uint8Array(16))
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: 'MUSK', id: window.location.hostname },
+          user: { id: userId, name: me.email, displayName: me.displayName },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+          authenticatorSelection: { userVerification: 'preferred' },
+          timeout: 60000,
+          attestation: 'none',
+        },
+      })
+      if (cred) {
+        setPasskeyMsg('Passkey created on this device. No credential data was stored by MUSK — the passkey lives in your device’s secure store. Note: this demo build does not verify passkeys on sign-in yet, so password sign-in is still how you sign in.')
+        pushToast({ title: 'Passkey created', kind: 'success' })
+      } else {
+        setPasskeyMsg('No passkey was created.')
+      }
+    } catch (err) {
+      const name = err instanceof Error ? err.name : 'Error'
+      const detail = err instanceof Error && err.message ? `: ${err.message}` : ''
+      setPasskeyMsg(
+        name === 'NotAllowedError'
+          ? 'Passkey creation was cancelled, or this device refused the request. No passkey was created.'
+          : `Passkey creation failed (${name}${detail}). No passkey was created.`,
+      )
+    } finally {
+      setPasskeyBusy(false)
+    }
   }
 
   const handleDeleteAccount = () => {
@@ -197,7 +246,7 @@ export default function SettingsPage() {
           {card('Your account', 'A quick look at your profile and plan.', (
             <>
               {row('Signed in as', `${me.displayName} (@${me.username}) · ${me.email}`, <Btn variant="outline" onClick={() => navigate('/profile')}>View profile</Btn>)}
-              {row('Plan', state.plans.find((p) => p.id === state.myPlanId)?.name ?? 'Free', <Btn variant="outline" onClick={() => navigate('/settings?section=appearance')}>Change appearance</Btn>)}
+              {row('Plan', state.plans.find((p) => p.id === state.myPlanId)?.name ?? 'Free', <Btn variant="outline" onClick={() => goSection('billing')}>Manage plan</Btn>)}
               {row('Email verification', me.verified ? 'Your email is verified.' : 'Your email is not verified yet.', <Btn variant="outline" onClick={() => goSection('security')}>{me.verified ? 'Details' : 'Verify email'}</Btn>)}
               {row('Two-step verification', state.settings.twoFactor ? 'On' : 'Off', <Btn variant="outline" onClick={() => goSection('security')}>Manage</Btn>)}
               {row('Devices signed in', `${state.sessions.length} session${state.sessions.length === 1 ? '' : 's'}`, <Btn variant="outline" onClick={() => goSection('devices')}>Review devices</Btn>)}
@@ -357,7 +406,15 @@ export default function SettingsPage() {
             </div>
           ))}
           {card('Passkeys', 'Sign in with your device instead of a password.', (
-            <p className="text-sm text-textgrey dark:text-slate-400">Passkeys are not enabled in this build. Password sign-in and two-step verification above are the available options.</p>
+            <>
+              <p className="text-sm text-textgrey dark:text-slate-400">
+                Create a passkey on this device using your fingerprint, face or device PIN. The passkey stays in your device’s secure store — MUSK never stores any credential material.
+              </p>
+              <Btn disabled={passkeyBusy} onClick={handleRegisterPasskey}><Fingerprint size={15} /> {passkeyBusy ? 'Waiting for your device…' : 'Create a passkey'}</Btn>
+              {passkeyMsg && <p role="status" className="text-sm text-textgrey dark:text-slate-400">{passkeyMsg}</p>}
+              {!passkeySupported && <p className="text-xs text-textgrey dark:text-slate-400">Passkeys are not supported on this browser/device.</p>}
+              <p className="text-xs text-textgrey dark:text-slate-400">Note: this demo build does not verify passkeys on sign-in yet — password sign-in is still how you sign in. The button above reports the real result of the device request, and never pretends a passkey was created when it was not.</p>
+            </>
           ))}
           {card('Login alerts', 'Get told when a new device signs in to your account.', (
             <>
@@ -371,6 +428,119 @@ export default function SettingsPage() {
               <p className="text-xs text-textgrey dark:text-slate-400">Note: this switch is kept for this session only — there is no saved login-alerts setting in the store yet. Suspicious sign-ins: if you see a device or location you do not recognise in Devices, revoke it right away and change your password.</p>
             </>
           ))}
+        </div>
+      )}
+
+      {section === 'billing' && (
+        <div className="space-y-4">
+          {(() => {
+            const currentPlan = state.plans.find((p) => p.id === state.myPlanId) ?? state.plans[0]
+            const aiAllowance = PLAN_AI_CREDITS[currentPlan?.id ?? 'plan-free'] ?? 0
+            const myInvoices = state.invoices.filter((i) => i.userId === me.id)
+            const isPaid = (currentPlan?.priceMonthly ?? 0) > 0
+            return (
+              <>
+                {card('Your plan', 'Your subscription, from the same plan records the Pricing page and the admin Billing page use.', (
+                  <>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="flex items-center gap-2 text-base font-bold"><CreditCard size={18} className="text-royal" /> {currentPlan?.name ?? 'Free'}</p>
+                        <p className="mt-0.5 text-sm text-textgrey dark:text-slate-400">
+                          {currentPlan?.priceMonthly === 0 ? 'Free forever' : `$${currentPlan?.priceMonthly}/month, cancel anytime`}
+                        </p>
+                      </div>
+                      <Badge tone={isPaid ? 'green' : 'slate'}>{isPaid ? 'Paid plan' : 'Free plan'}</Badge>
+                    </div>
+                    {(currentPlan?.entitlements?.length ?? 0) > 0 && (
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-textgrey dark:text-slate-400">Your entitlements</p>
+                        <ul className="mt-2 space-y-1.5">
+                          {currentPlan!.entitlements.map((e) => (
+                            <li key={e} className="flex items-start gap-2 text-sm"><Check size={15} className="mt-0.5 shrink-0 text-success" />{e}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <div className="rounded-xl border border-border p-3 dark:border-navy-700">
+                      <p className="text-sm font-semibold">AI usage credits</p>
+                      <p className="mt-0.5 text-sm text-textgrey dark:text-slate-400">
+                        {aiAllowance === 0
+                          ? 'Your Free plan includes no AI credits — upgrade to Pro for 100 credits a month.'
+                          : `${state.aiCreditsUsed} of ${aiAllowance} credits used this month · ${Math.max(0, aiAllowance - state.aiCreditsUsed)} remaining.`}
+                      </p>
+                      {aiAllowance > 0 && (
+                        <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-navy-700" aria-hidden="true">
+                          <div className="h-full rounded-full bg-royal" style={{ width: `${Math.min(100, (state.aiCreditsUsed / aiAllowance) * 100)}%` }} />
+                        </div>
+                      )}
+                    </div>
+                    <p className="rounded-xl bg-lightblue px-3 py-2 text-xs text-navy-900 dark:bg-navy-800 dark:text-slate-200">
+                      Demo billing — no real payment is taken. No card details are ever asked for or stored.
+                    </p>
+                  </>
+                ))}
+                {card('Change plan', 'Upgrade or downgrade — the change applies immediately and updates your entitlements.', (
+                  <>
+                    <div className="space-y-3">
+                      {state.plans.map((p) => {
+                        const isCurrent = p.id === state.myPlanId
+                        return (
+                          <div key={p.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3 dark:border-navy-700">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold">{p.name} {isCurrent && <Badge tone="green">Current plan</Badge>}</p>
+                              <p className="text-xs text-textgrey dark:text-slate-400">${p.priceMonthly}/month · {p.features.join(' · ')}</p>
+                            </div>
+                            <Btn
+                              variant={isCurrent ? 'secondary' : 'outline'}
+                              disabled={isCurrent}
+                              className="!py-1.5 text-xs"
+                              onClick={() => { selectPlan(p.id); setConfirmCancel(false) }}
+                            >
+                              {isCurrent ? 'Current plan' : `Switch to ${p.name}`}
+                            </Btn>
+                          </div>
+                        )
+                      })}
+                    </div>
+                    <Btn variant="outline" onClick={() => navigate('/pricing')}>Compare plans on the Pricing page</Btn>
+                    <Btn variant="outline" onClick={() => navigate('/premium')}>About Premium (Pro)</Btn>
+                  </>
+                ))}
+                {isPaid && card('Cancel plan', 'Cancelling returns you to the Free plan. Your messages, communities and data stay yours.', (
+                  <>
+                    {!confirmCancel ? (
+                      <Btn variant="danger" onClick={() => setConfirmCancel(true)}>Cancel my plan</Btn>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold">Cancel {currentPlan?.name} and return to Free?</p>
+                        <Btn variant="danger" onClick={() => { cancelPlan(); setConfirmCancel(false) }}>Yes, cancel my plan</Btn>
+                        <Btn variant="ghost" onClick={() => setConfirmCancel(false)}>Keep my plan</Btn>
+                      </div>
+                    )}
+                  </>
+                ))}
+                {card('Billing history', 'Invoices from the store — the same records shown in Admin → Billing.', (
+                  <>
+                    {myInvoices.length === 0 ? (
+                      <p className="text-sm text-textgrey dark:text-slate-400">No invoices yet. Choosing a paid plan writes a paid invoice here.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {myInvoices.map((inv) => {
+                          const plan = state.plans.find((p) => p.id === inv.planId)
+                          return (
+                            <div key={inv.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3 dark:border-navy-700">
+                              <span className="flex-1 text-sm">{plan?.name ?? inv.planId} · ${inv.amount.toFixed(2)} · {timeAgo(inv.createdAt)}</span>
+                              <Badge tone={inv.status === 'paid' ? 'green' : inv.status === 'failed' ? 'rose' : 'slate'}>{inv.status}</Badge>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </>
+                ))}
+              </>
+            )
+          })()}
         </div>
       )}
 
@@ -424,12 +594,18 @@ export default function SettingsPage() {
                 <p className="text-sm font-semibold">{s.device} {s.current && <Badge tone="green">This device</Badge>}</p>
                 <p className="text-xs text-textgrey dark:text-slate-400">{s.location} · {s.ip} · {timeAgo(s.startedAt)}</p>
               </div>
-              {!s.current && (
-                <Btn variant="outline" className="!py-1.5 text-xs" onClick={() => { revokeSession(s.id); pushToast({ title: 'Session revoked', kind: 'success' }) }}>Revoke</Btn>
-              )}
+              <Btn
+                variant="outline"
+                className="!py-1.5 text-xs"
+                disabled={s.current}
+                title={s.current ? 'You cannot revoke the session you are using — sign out instead.' : `Revoke the session on ${s.device}`}
+                onClick={() => { revokeSession(s.id); pushToast({ title: 'Session revoked', kind: 'success' }) }}
+              >
+                {s.current ? 'This device — cannot revoke' : 'Revoke'}
+              </Btn>
             </div>
           ))}
-          <p className="text-xs text-textgrey dark:text-slate-400">If a device looks unfamiliar, revoke it and change your password in Security.</p>
+          <p className="text-xs text-textgrey dark:text-slate-400">Your current session cannot revoke itself — use “Sign out” at the top of Settings to end it. If a device looks unfamiliar, revoke it and change your password in Security.</p>
         </>
       ))}
 

@@ -6,6 +6,7 @@ import {
   Share2, Smile, TrendingUp, Users, Video, X,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
+import { useFeedPosts } from '../lib/queries'
 import { cx, fileToDataUrl, timeAgo, uid } from '../lib/utils'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, Skeleton, Textarea, Toggle, VerifiedBadge } from '../components/ui'
 import type { Post, User } from '../lib/types'
@@ -340,7 +341,13 @@ export default function FeedPage() {
   const q = (searchParams.get('q') ?? '').trim()
   const composeParam = searchParams.get('compose') === '1'
   const [tab, setTab] = useState<Tab>('foryou')
-  const [loading, setLoading] = useState(true)
+  // Feed posts come through TanStack Query (src/lib/queries.ts), whose
+  // queryFn reads the store snapshot via the demo wrapper in src/lib/api.ts.
+  // Mutations (likes, new posts, …) still go through the context store;
+  // the query refetches because its key carries a posts signature.
+  const feedQuery = useFeedPosts({ tab, q: q || undefined })
+  const loading = feedQuery.isPending
+  const feedError = feedQuery.isError
   const [composerOpen, setComposerOpen] = useState(false)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ComposerImage[]>([])
@@ -368,11 +375,6 @@ export default function FeedPage() {
   const docRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 600)
-    return () => clearTimeout(t)
-  }, [])
-
-  useEffect(() => {
     if (composeParam) {
       setComposerOpen(true)
       document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Write a post"]')?.focus()
@@ -392,7 +394,7 @@ export default function FeedPage() {
 
   const posts = useMemo(() => {
     if (!me) return []
-    let list = [...state.posts].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+    let list = [...(feedQuery.data ?? [])].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
     if (tab === 'following') list = list.filter((p) => p.authorId === me.id || me.following.includes(p.authorId))
     if (tab === 'communities') list = list.filter((p) => !!p.communityId)
     if (tab === 'latest') list = [...list]
@@ -408,14 +410,14 @@ export default function FeedPage() {
       })
     }
     return list
-  }, [state.posts, state.users, tab, q, me, showReposts, mediaOnly, metaMap])
+  }, [feedQuery.data, state.users, tab, q, me, showReposts, mediaOnly, metaMap])
 
   const pinnedPosts = useMemo(() => {
     if (!me) return []
-    return state.pinnedPostIds.map((id) => state.posts.find((p) => p.id === id)).filter((p): p is Post => !!p)
-  }, [state.pinnedPostIds, state.posts, me])
+    return state.pinnedPostIds.map((id) => (feedQuery.data ?? []).find((p) => p.id === id)).filter((p): p is Post => !!p)
+  }, [state.pinnedPostIds, feedQuery.data, me])
 
-  const trending = useMemo(() => [...state.posts].sort((a, b) => b.likes.length - a.likes.length).slice(0, 3), [state.posts])
+  const trending = useMemo(() => [...(feedQuery.data ?? [])].sort((a, b) => b.likes.length - a.likes.length).slice(0, 3), [feedQuery.data])
   const suggestions = useMemo(() => {
     if (!me) return []
     return state.users.filter((u) => u.id !== me.id && !me.following.includes(u.id) && u.status === 'active').slice(0, 3)
@@ -751,6 +753,15 @@ export default function FeedPage() {
                 </Card>
               ))}
             </>
+          ) : feedError ? (
+            <Card>
+              <EmptyState
+                icon={<Search size={26} />}
+                title="Could not load the feed"
+                body="Something went wrong while loading posts. Your posts are safe — try again."
+                action={<Btn onClick={() => void feedQuery.refetch()}>Try again</Btn>}
+              />
+            </Card>
           ) : posts.length === 0 ? (
             <Card>
               <EmptyState
@@ -770,7 +781,7 @@ export default function FeedPage() {
 
       <aside className="hidden space-y-4 lg:block">
         <Card className="p-4">
-          <h2 className="flex items-center gap-2 text-base font-bold"><TrendingUp size={18} className="text-royal" />Trending</h2>
+          <h2 className="flex items-center gap-2 text-base font-bold"><TrendingUp size={18} className="text-royal" />Trending posts</h2>
           {trending.length === 0 ? (
             <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">No trending posts yet.</p>
           ) : (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, KeyRound, LogIn, Mail, MailCheck, ShieldCheck, Sparkles, UserPlus } from 'lucide-react'
+import { Check, Eye, EyeOff, Fingerprint, KeyRound, LogIn, Mail, MailCheck, ShieldCheck, Sparkles, UserPlus } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { isValidEmail, passwordStrength } from '../lib/utils'
 import { Btn, Card, Input, Label, Logo } from '../components/ui'
@@ -14,7 +14,7 @@ function modeFromPath(pathname: string): Mode {
 }
 
 export default function AuthPage() {
-  const { me, login, register, requestPasswordReset, resetPassword, verifyEmail, pushToast } = useStore()
+  const { me, state, login, register, requestPasswordReset, resetPassword, verifyEmail, pushToast } = useStore()
   const navigate = useNavigate()
   const location = useLocation()
   const [mode, setMode] = useState<Mode>(() => modeFromPath(location.pathname))
@@ -30,6 +30,9 @@ export default function AuthPage() {
   const [resetCode, setResetCode] = useState('')
   const [enteredResetCode, setEnteredResetCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle')
+  const [passkeyMsg, setPasskeyMsg] = useState('')
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
 
   // The page renders correctly at /auth, /login, /register and
   // /forgot-password: the path picks the starting form.
@@ -39,12 +42,62 @@ export default function AuthPage() {
   }, [location.pathname])
 
   useEffect(() => {
-    if (me) navigate('/', { replace: true })
-  }, [me, navigate])
+    if (me) {
+      // Do not redirect while registering/verifying — the new account goes
+      // to onboarding after verification instead.
+      if (mode === 'verify' || mode === 'register') return
+      navigate(me.onboardingComplete ? '/' : '/onboarding', { replace: true })
+    }
+  }, [me, mode, navigate])
 
   const strength = useMemo(() => passwordStrength(password), [password])
   const usernameValid = username.trim().length >= 3 && username.trim().length <= 20 && /^[a-zA-Z0-9_]+$/.test(username.trim())
   const passwordValid = password.length >= 8 && /\d/.test(password)
+
+  // Live username availability, debounced ~300ms against the store's users.
+  const usernameTaken = useMemo(
+    () => usernameValid && state.users.some((u) => u.username === username.trim().toLowerCase()),
+    [username, usernameValid, state.users],
+  )
+  useEffect(() => {
+    if (!usernameValid) { setUsernameStatus('idle'); return }
+    setUsernameStatus('checking')
+    const t = window.setTimeout(() => setUsernameStatus(usernameTaken ? 'taken' : 'available'), 300)
+    return () => window.clearTimeout(t)
+  }, [username, usernameValid, usernameTaken])
+
+  // Passkeys: real WebAuthn attempt only when the browser/device supports it.
+  // No credential material is ever stored — this is a sign-in attempt, not a
+  // registration, and the demo build has no server to verify a passkey.
+  const passkeySupported = typeof window !== 'undefined' && typeof window.PublicKeyCredential !== 'undefined' && window.isSecureContext
+  const handlePasskeyLogin = async () => {
+    setPasskeyMsg('')
+    if (!passkeySupported) {
+      setPasskeyMsg('Passkeys are not supported on this browser/device. Sign in with your password instead.')
+      return
+    }
+    setPasskeyBusy(true)
+    try {
+      const challenge = crypto.getRandomValues(new Uint8Array(32))
+      const cred = await navigator.credentials.get({
+        publicKey: { challenge, rpId: window.location.hostname, userVerification: 'preferred', timeout: 60000 },
+      })
+      if (cred) {
+        setPasskeyMsg('A passkey was presented, but this demo build has no server to verify it, so passkey sign-in cannot be completed here. Please sign in with your password instead.')
+      } else {
+        setPasskeyMsg('No passkey was presented.')
+      }
+    } catch (err) {
+      const name = err instanceof Error ? err.name : 'Error'
+      setPasskeyMsg(
+        name === 'NotAllowedError'
+          ? 'No passkey was found on this device, or the request was cancelled. Please sign in with your password instead.'
+          : `Passkey sign-in failed (${name}). Please sign in with your password instead.`,
+      )
+    } finally {
+      setPasskeyBusy(false)
+    }
+  }
 
   const fillDemo = (which: 'user' | 'admin') => {
     if (which === 'user') {
@@ -75,6 +128,7 @@ export default function AuthPage() {
     setError('')
     if (displayName.trim().length < 2) return setError('Enter your display name.')
     if (!usernameValid) return setError('Username must be 3–20 characters, letters, numbers and underscores only.')
+    if (usernameTaken) return setError('That username is taken. Choose a different one.')
     if (!isValidEmail(email)) return setError('Enter a valid email address.')
     if (!passwordValid) return setError('Password must be at least 8 characters and include a number.')
     setBusy(true)
@@ -96,8 +150,8 @@ export default function AuthPage() {
     if (!enteredCode.trim()) return setError('Enter the verification code.')
     const ok = verifyEmail(email, enteredCode.trim())
     if (!ok) return setError('That code does not match. Check the code and try again.')
-    pushToast({ title: 'Email verified', body: 'Welcome to MUSK.', kind: 'success' })
-    navigate('/', { replace: true })
+    pushToast({ title: 'Email verified', body: 'Welcome to MUSK — let us set up your profile.', kind: 'success' })
+    navigate('/onboarding', { replace: true })
   }
 
   const handleForgot = (e: React.FormEvent) => {
@@ -206,6 +260,15 @@ export default function AuthPage() {
                   <LogIn size={16} /> {busy ? 'Signing in…' : 'Sign in'}
                 </Btn>
               </form>
+              <div className="my-4 flex items-center gap-3" aria-hidden="true">
+                <span className="h-px flex-1 bg-border dark:bg-navy-700" />
+                <span className="text-xs text-slate-400">or</span>
+                <span className="h-px flex-1 bg-border dark:bg-navy-700" />
+              </div>
+              <Btn type="button" variant="outline" disabled={passkeyBusy} className="w-full" onClick={handlePasskeyLogin}>
+                <Fingerprint size={16} /> {passkeyBusy ? 'Waiting for your device…' : 'Use a passkey'}
+              </Btn>
+              {passkeyMsg && <p role="status" className="mt-2 text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">{passkeyMsg}</p>}
               <div className="mt-4 flex items-center justify-between text-sm">
                 <button type="button" onClick={() => switchMode('forgot')} className="font-semibold text-royal hover:underline">Forgot password?</button>
                 <button type="button" onClick={() => switchMode('register')} className="font-semibold text-royal hover:underline">Create account</button>
@@ -228,6 +291,9 @@ export default function AuthPage() {
                   <Input id="reg-username" placeholder="ada" value={username} onChange={(e) => setUsername(e.target.value)} />
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">3–20 characters, letters, numbers and underscores.</p>
                   {username && !usernameValid && <p role="alert" className="mt-1 text-xs font-medium text-rose-600">Username must be 3–20 characters, letters, numbers and underscores only.</p>}
+                  {usernameValid && usernameStatus === 'checking' && <p role="status" className="mt-1 text-xs text-slate-500 dark:text-slate-400">Checking availability…</p>}
+                  {usernameValid && usernameStatus === 'available' && <p role="status" className="mt-1 flex items-center gap-1 text-xs font-medium text-emerald-600"><Check size={13} /> Username is available</p>}
+                  {usernameValid && usernameStatus === 'taken' && <p role="alert" className="mt-1 text-xs font-medium text-rose-600">That username is taken — choose a different one.</p>}
                 </div>
                 <div>
                   <Label htmlFor="reg-email">Email</Label>

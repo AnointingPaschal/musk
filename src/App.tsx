@@ -21,7 +21,11 @@ import MediaPage from './pages/Media'
 import WorkspacePage from './pages/Workspace'
 import AIPage from './pages/AI'
 import BusinessPage from './pages/Business'
+import PublicBusinessPage from './pages/PublicBusiness'
 import DeveloperPage from './pages/Developer'
+import PublicDeveloperPage from './pages/PublicDeveloper'
+import OnboardingPage from './pages/Onboarding'
+import PremiumPage from './pages/Premium'
 import NotificationsPage from './pages/Notifications'
 import SettingsPage from './pages/Settings'
 import ProfilePage from './pages/Profile'
@@ -56,6 +60,21 @@ function HomeRoute() {
   return <Navigate to="/home" replace />
 }
 
+// /business and /developers branch on auth, like HomeRoute: the public
+// showcase for visitors, the dashboard inside the app shell once signed in.
+// The nested index route only renders when the branch renders <Layout />.
+function BusinessRoute() {
+  const { me } = useStore()
+  if (!me) return <PublicBusinessPage />
+  return <RequireAuth><Layout /></RequireAuth>
+}
+
+function DeveloperRoute() {
+  const { me } = useStore()
+  if (!me) return <PublicDeveloperPage />
+  return <RequireAuth><Layout /></RequireAuth>
+}
+
 function JoinRedirect() {
   const { id } = useParams()
   return <Navigate to={id ? `/messages/${id}` : '/messages'} replace />
@@ -82,11 +101,23 @@ export default function App() {
       <Route path="/terms" element={<PublicPage page="terms" />} />
       <Route path="/status" element={<PublicPage page="status" />} />
       <Route path="/support" element={<PublicPage page="support" />} />
+      <Route path="/help" element={<PublicPage page="support" />} />
+      <Route path="/premium" element={<PremiumPage />} />
       {/* Auth — /auth kept as a redirect for old links */}
       <Route path="/auth" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<AuthPage />} />
       <Route path="/register" element={<AuthPage />} />
       <Route path="/forgot-password" element={<AuthPage />} />
+      {/* Onboarding — after registration, inside auth but outside the app shell */}
+      <Route path="/onboarding" element={<RequireAuth><OnboardingPage /></RequireAuth>} />
+      {/* Branched public / dashboard routes */}
+      <Route path="/business" element={<BusinessRoute />}>
+        <Route index element={<BusinessPage />} />
+      </Route>
+      <Route path="/developers" element={<DeveloperRoute />}>
+        <Route index element={<DeveloperPage />} />
+      </Route>
+      <Route path="/developer" element={<Navigate to="/developers" replace />} />
 
       {/* Signed-in app */}
       <Route element={<RequireAuth><Layout /></RequireAuth>}>
@@ -114,10 +145,7 @@ export default function App() {
         <Route path="/media" element={<MediaPage />} />
         <Route path="/workspace" element={<WorkspacePage />} />
         <Route path="/workspace/:id" element={<WorkspacePage />} />
-        <Route path="/business" element={<BusinessPage />} />
         <Route path="/ai" element={<AIPage />} />
-        <Route path="/developer" element={<DeveloperPage />} />
-        <Route path="/developers" element={<DeveloperPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/profile/:username" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />

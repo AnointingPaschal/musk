@@ -3,6 +3,15 @@
 # Secrets are set via `wrangler secret put <NAME>` — never commit them here.
 # Required secrets: DATABASE_URL (or a Hyperdrive binding), OPENROUTER_API_KEY,
 # JWT_SECRET, ADMIN_SETUP_TOKEN. See README.md for the full list.
+#
+# First-time setup (exact commands are in README.md, "Worker deploy (API)"):
+#   wrangler r2 bucket create musk-media   # R2 media bucket
+#   wrangler queues create musk-jobs       # background-jobs queue
+#   wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"
+#                                          # Hyperdrive for Postgres — paste
+#                                          # the returned id below first
+#   wrangler deploy                        # deploys the Worker and applies
+#                                          # the Durable Object migration (v1)
 
 name = "musk-api"
 main = "worker/src/index.ts"
@@ -14,6 +23,42 @@ DEMO_MODE = "false"
 [[r2_buckets]]
 binding = "MUSK_MEDIA"
 bucket_name = "musk-media"
+
+# Live rooms: one Durable Object instance per room (RoomDurableObject in
+# worker/src/rooms.ts), addressed with env.MUSK_ROOMS.idFromName(roomId).
+[durable_objects]
+bindings = [
+  { name = "MUSK_ROOMS", class_name = "RoomDurableObject" },
+]
+
+# Applies the Durable Object class on deploy. Bump the tag (v2, v3, ...)
+# whenever a new Durable Object class is added; never reuse a tag for a
+# different class list.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDurableObject"]
+
+# Background jobs: producers send with env.MUSK_JOBS.send(...); the
+# Worker's queue(batch, env) handler consumes them. The queue itself
+# must exist first: `wrangler queues create musk-jobs`.
+[[queues.producers]]
+binding = "MUSK_JOBS"
+queue = "musk-jobs"
+
+[[queues.consumers]]
+queue = "musk-jobs"
+max_batch_size = 10
+max_retries = 3
+
+# Hyperdrive (Postgres) — TO-BE-CREATED. Do NOT invent an id: create the
+# config first, then uncomment this block and paste the real id.
+#   wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"
+# The Worker reads it as env.HYPERDRIVE (optional in worker/src/index.ts
+# until this block is live). DATABASE_URL stays the connection string used
+# to create the Hyperdrive config and for local `psql` / migrations.
+# [[hyperdrive]]
+# binding = "HYPERDRIVE"
+# id = "REPLACE_WITH_HYPERDRIVE_ID"
 
 [observability]
 enabled = true

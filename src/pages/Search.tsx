@@ -4,10 +4,11 @@ import {
   Bookmark, Building2, CalendarDays, FileText, Hash, MessageCircle, Search as SearchIcon,
   Trash2, Users, X,
 } from 'lucide-react'
-import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, PageHeader } from '../components/ui'
+import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, PageHeader, Skeleton } from '../components/ui'
 import { useStore } from '../lib/store'
+import { useSearchResults } from '../lib/queries'
 import { timeAgo } from '../lib/utils'
-import type { Article, Business, Community, MuskEvent, Post, User } from '../lib/types'
+import type { User } from '../lib/types'
 
 type Tab = 'all' | 'people' | 'posts' | 'communities' | 'articles' | 'events' | 'businesses'
 
@@ -95,39 +96,19 @@ export default function SearchPage() {
     return out.slice(0, 8)
   }, [input, state.users, state.communities, state.articles, state.posts])
 
-  const inDateRange = (iso: string) => {
-    if (dateFilter === 'any') return true
-    const age = Date.now() - new Date(iso).getTime()
-    if (dateFilter === 'today') return age < 86400000
-    if (dateFilter === 'week') return age < 7 * 86400000
-    return age < 30 * 86400000
-  }
-
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return null
-    const has = (s: string | undefined) => (s ?? '').toLowerCase().includes(q)
-    const people: User[] = state.users.filter((u) => has(u.displayName) || has(u.username) || has(u.bio) || has(u.email))
-    let posts: Post[] = state.posts.filter((p) =>
-      has(p.text) ||
-      p.comments.some((c) => has(c.text)) ||
-      (p.text.match(/#([\p{L}\p{N}_-]+)/gu) ?? []).some((t) => t.toLowerCase().includes(q)),
-    )
-    if (authorFilter) posts = posts.filter((p) => p.authorId === authorFilter)
-    if (communityFilter) posts = posts.filter((p) => p.communityId === communityFilter)
-    if (mediaFilter === 'image') posts = posts.filter((p) => p.imageUrl || (p.mediaUrls?.length ?? 0) > 0)
-    if (mediaFilter === 'none') posts = posts.filter((p) => !p.imageUrl && (p.mediaUrls?.length ?? 0) === 0)
-    posts = posts.filter((p) => inDateRange(p.createdAt))
-    if (sort === 'popular') posts = [...posts].sort((a, b) => (b.likes.length + b.comments.length) - (a.likes.length + a.comments.length))
-    else if (sort === 'recent') posts = [...posts].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    const communities: Community[] = state.communities.filter((c) => has(c.name) || has(c.description) || has(c.category) || c.channels.some((ch) => has(ch.name) || has(ch.description)))
-    const articles: Article[] = state.articles.filter((a) => a.status === 'published' && (has(a.title) || has(a.excerpt) || has(a.body) || a.tags.some((t) => has(t))))
-    const events: MuskEvent[] = state.events.filter((e) => has(e.title) || has(e.description) || has(e.location))
-    const businesses: Business[] = state.businesses.filter((b) => has(b.name) || has(b.description) || has(b.category))
-    const hashtags = [...new Set(state.posts.flatMap((p) => [...p.text.matchAll(/#([\p{L}\p{N}_-]+)/gu)].map((m) => m[1].toLowerCase())))].filter((t) => t.includes(q.replace(/^#/, '')))
-    return { people, posts, communities, articles, events, businesses, hashtags }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, state, authorFilter, communityFilter, mediaFilter, dateFilter, sort])
+  // Search results come through TanStack Query (src/lib/queries.ts); the
+  // queryFn is the demo wrapper in src/lib/api.ts, which runs the same
+  // matching/filtering the page used to do inline. Suggestions below stay
+  // local — they are instant type-ahead, not a search request.
+  const searchQuery = useSearchResults(query, {
+    date: dateFilter,
+    sort,
+    media: mediaFilter,
+    authorId: authorFilter || undefined,
+    communityId: communityFilter || undefined,
+  })
+  const results = searchQuery.data ?? null
+  const searchError = searchQuery.isError
 
   const total = results ? results.people.length + results.posts.length + results.communities.length + results.articles.length + results.events.length + results.businesses.length : 0
   const show = (t: Tab) => tab === 'all' || tab === t
@@ -203,6 +184,27 @@ export default function SearchPage() {
             )}
           </Card>
         </div>
+      )}
+
+      {query && searchQuery.isPending && (
+        <div className="mt-6 space-y-3" aria-label="Searching">
+          {[0, 1, 2].map((i) => (
+            <Card key={i} className="p-4">
+              <div className="flex gap-3"><Skeleton className="h-11 w-11 rounded-full" /><div className="flex-1 space-y-2"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-full" /></div></div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {query && searchError && (
+        <Card className="mt-6">
+          <EmptyState
+            icon={<SearchIcon size={24} />}
+            title="Search failed"
+            body="Something went wrong while searching. Try again."
+            action={<Btn onClick={() => void searchQuery.refetch()}>Try again</Btn>}
+          />
+        </Card>
       )}
 
       {query && results && (

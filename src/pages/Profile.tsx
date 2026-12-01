@@ -6,7 +6,7 @@ import { cx, fileToDataUrl, timeAgo } from '../lib/utils'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, Textarea, Toggle, VerifiedBadge } from '../components/ui'
 import type { User } from '../lib/types'
 
-const AVATAR_COLORS = ['#142B4A', '#2864DC', '#64748B', '#F59E0B', '#16865B', '#0B1729', '#E21D24', '#234876']
+const AVATAR_COLORS = ['#142B4A', '#2864DC', '#64748B', '#1E3A5F', '#3B5B7A', '#0B1729', '#475569', '#234876']
 
 type ProfileTab = 'posts' | 'replies' | 'media' | 'articles' | 'likes' | 'communities'
 

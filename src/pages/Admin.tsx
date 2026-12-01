@@ -115,7 +115,7 @@ function BarChart({ data, label }: { data: { label: string; value: number }[]; l
   const max = Math.max(1, ...data.map((d) => d.value))
   const w = 560
   const h = 160
-  const bw = Math.min(36, (w - 16) / Math.max(1, data.length) - 8)
+  const bw = Math.max(2, Math.min(36, (w - 16) / Math.max(1, data.length) - 8))
   return (
     <div>
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-textgrey">{label}</p>
@@ -253,7 +253,7 @@ function Overview() {
     const t = setInterval(() => setUptimeSec(Math.floor((Date.now() - startedAt) / 1000)), 1000)
     return () => clearInterval(t)
   }, [startedAt])
-  const days = range === 7 ? 7 : 14
+  const days = range
   const dailyPosts = Array.from({ length: days }, (_, i) => {
     const d = new Date(now - (days - 1 - i) * 86400000)
     const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString()
@@ -736,9 +736,9 @@ function BillingSection() {
       <h2 className="mb-2 mt-6 text-base font-bold">Entitlements</h2>
       <Card className="p-4">
         {state.plans.map((p) => (
-          <p key={p.id} className="border-b border-border py-2 text-sm last:border-0 dark:border-navy-700"><strong>{p.name}:</strong> {p.features.join(' · ') || 'No features listed.'}</p>
+          <p key={p.id} className="border-b border-border py-2 text-sm last:border-0 dark:border-navy-700"><strong>{p.name}:</strong> {(p.entitlements ?? p.features).join(' · ') || 'No entitlements listed.'}</p>
         ))}
-        <p className="mt-2 text-xs text-textgrey">Entitlements are the plan feature lists above. There is no separate per-user entitlement override in the store.</p>
+        <p className="mt-2 text-xs text-textgrey">Entitlements are stored on each plan in the store and are shared with the user-facing Billing page (Settings → Billing), the Pricing page and the Premium page. There is no separate per-user entitlement override in the store.</p>
       </Card>
       <h2 className="mb-2 mt-6 text-base font-bold">Invoices</h2>
       <div className="space-y-2">

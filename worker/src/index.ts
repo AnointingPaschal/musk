@@ -11,6 +11,20 @@
  *   Hyperdrive binding) or Cloudflare D1. Replace `validateSession` with
  *   a real lookup: verify a signed JWT (JWT_SECRET) and/or read the
  *   `sessions` row (see db/schema.sql) by refresh/access token hash.
+ *   The Hyperdrive binding is declared (commented) in wrangler.toml —
+ *   create it with `wrangler hyperdrive create` and paste the real id
+ *   before uncommenting; see README.md.
+ * - Versioned API: every /api/... route is also served under /api/v1/...
+ *   (the fetch handler strips the /api/v1 prefix before routing, so both
+ *   prefixes share handlers, validation, pagination, rate limiting and
+ *   auth). /api/docs lists both prefixes.
+ * - Live rooms: GET /api/live/:id/ws (and /api/v1/live/:id/ws) forwards
+ *   to the RoomDurableObject in worker/src/rooms.ts via the MUSK_ROOMS
+ *   binding (idFromName(roomId)). See wrangler.toml [durable_objects].
+ * - Background jobs: the queue(batch, env) handler below processes
+ *   messages from the musk-jobs queue (binding MUSK_JOBS). Job types:
+ *   email, notification, media — each is logged and marked processed;
+ *   no external send happens in this stub.
  * - Media: R2 binding `MUSK_MEDIA` (bucket `musk-media`) for uploads;
  *   store only the R2 key / public URL in the database, never file bytes.
  * - AI: call OpenRouter server-side with OPENROUTER_API_KEY. The key must
@@ -21,6 +35,12 @@
  * validates as a demo user. Demo mode is for local development only and
  * must stay "false" in any deployed environment.
  */
+
+/* The live-room Durable Object class must be exported from this
+ * entrypoint for Wrangler to bind it (see wrangler.toml
+ * [durable_objects] + [[migrations]]). Its implementation lives in
+ * ./rooms.ts; this file only re-exports it. */
+export { RoomDurableObject } from "./rooms";
 
 /* Minimal Fetch API types, declared inline (FetchEvent-free). The worker
  * tsconfig uses lib ["ES2022"] with no `types` field because
@@ -52,6 +72,36 @@ declare class URL {
 }
 declare const console: { log(...args: unknown[]): void };
 
+/** Minimal Durable Object namespace/stub surface used by the live-room
+ * route. Typed as narrow interfaces (not unknown) so a missing binding
+ * is a type error here and a guarded 503 at runtime. */
+interface DurableObjectStubLike {
+  fetch(request: Request): Promise<Response>;
+}
+interface DurableObjectNamespaceLike {
+  idFromName(name: string): unknown;
+  get(id: unknown): DurableObjectStubLike;
+}
+
+/** Minimal Queue producer surface (env.MUSK_JOBS.send). The consumer
+ * side is the queue(batch, env) handler at the bottom of this file. */
+interface QueueLike {
+  send(message: unknown): Promise<void>;
+}
+
+/** Minimal Queue consumer batch surface (Cloudflare Queues). */
+interface QueueMessageLike {
+  id: string;
+  body: unknown;
+  timestamp: Date;
+}
+interface QueueBatchLike {
+  queue: string;
+  messages: QueueMessageLike[];
+  ackAll(): void;
+  retryAll(): void;
+}
+
 export interface Env {
   DATABASE_URL: string;
   /** R2 bucket binding (MUSK_MEDIA). Typed as unknown here so this file
@@ -62,6 +112,16 @@ export interface Env {
   JWT_SECRET: string;
   DEMO_MODE: string;
   ADMIN_SETUP_TOKEN: string;
+  /** Durable Object namespace for live rooms (binding MUSK_ROOMS,
+   *  class RoomDurableObject — see worker/src/rooms.ts). */
+  MUSK_ROOMS: DurableObjectNamespaceLike;
+  /** Queue producer for background jobs (binding MUSK_JOBS,
+   *  queue musk-jobs). */
+  MUSK_JOBS: QueueLike;
+  /** Hyperdrive binding for Postgres (binding HYPERDRIVE). Optional:
+   *  the binding is commented out in wrangler.toml until a real
+   *  Hyperdrive config is created — see README.md. Do not invent an id. */
+  HYPERDRIVE?: unknown;
 }
 
 interface SessionUser {
@@ -76,7 +136,7 @@ interface RateEntry {
   resetAt: number;
 }
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const RATE_LIMIT = 100; // requests per IP per minute
 const RATE_WINDOW_MS = 60_000;
 const MAX_LIMIT = 100;
@@ -340,6 +400,7 @@ const DOCS = [
   { method: "GET", path: "/api/communities", auth: "public" },
   { method: "POST", path: "/api/communities", auth: "bearer" },
   { method: "GET", path: "/api/live", auth: "public" },
+  { method: "GET", path: "/api/live/:id/ws", auth: "public" },
   { method: "GET", path: "/api/notifications", auth: "bearer" },
   { method: "GET", path: "/api/articles", auth: "public" },
   { method: "POST", path: "/api/articles", auth: "bearer" },
@@ -537,6 +598,30 @@ const routes: Route[] = [
   },
   {
     method: "GET",
+    pattern: /^\/api\/live\/[^/]+\/ws$/,
+    handler: (request, env, url) => {
+      // Live-room WebSocket. Also reachable as /api/v1/live/:id/ws —
+      // the fetch handler strips the /api/v1 prefix before routing.
+      const roomId = secondLastSegment(url.pathname);
+      if (!roomId || roomId.length > 128 || !/^[A-Za-z0-9_-]+$/.test(roomId)) {
+        return errorResponse("Invalid live room id.", 400, request, env);
+      }
+      if (!env.MUSK_ROOMS) {
+        return errorResponse("Live rooms are not configured.", 503, request, env);
+      }
+      // One Durable Object instance per room, addressed by name so every
+      // connection for the same room lands on the same object.
+      const stub = env.MUSK_ROOMS.get(env.MUSK_ROOMS.idFromName(roomId));
+      // Forward the request as-is (including the Upgrade header). The
+      // Durable Object answers 101 for WebSocket upgrades and a presence
+      // JSON snapshot for plain GETs. Rooms are public to join; if they
+      // ever become members-only, check the session here before
+      // forwarding — do not trust client-sent ids inside the object.
+      return stub.fetch(request);
+    },
+  },
+  {
+    method: "GET",
     pattern: /^\/api\/notifications$/,
     handler: (request, env, url) => {
       const user = requireAuth(request, env);
@@ -619,7 +704,22 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/docs$/,
-    handler: (request, env) => json({ ok: true, data: DOCS }, 200, request, env),
+    handler: (request, env) => {
+      // List every route under both /api/... and /api/v1/... so clients
+      // can discover the versioned prefix from the docs themselves.
+      // (/api/v1/docs normalises to this handler, so it returns the
+      // same list.)
+      const v1 = DOCS.filter((d) => d.path.startsWith("/api/")).map((d) => ({
+        ...d,
+        path: d.path.replace("/api/", "/api/v1/"),
+      }));
+      return json(
+        { ok: true, version: VERSION, apiVersion: "v1", data: [...DOCS, ...v1] },
+        200,
+        request,
+        env,
+      );
+    },
   },
   {
     method: "GET",
@@ -876,6 +976,18 @@ const routes: Route[] = [
   },
 ];
 
+/**
+ * Strip a `/api/v1` prefix so versioned and unversioned routes share one
+ * handler table. `/api/v1` alone maps to `/api` (no route matches there,
+ * so it 404s exactly like `/api` does); anything else keeps its suffix.
+ * `/api/v10/...` is not affected — the prefix match requires the slash.
+ */
+function normalizeApiPath(pathname: string): string {
+  if (pathname === "/api/v1") return "/api";
+  if (pathname.startsWith("/api/v1/")) return `/api/${pathname.slice("/api/v1/".length)}`;
+  return pathname;
+}
+
 function matchRoute(method: string, pathname: string): Route | null {
   for (const route of routes) {
     if (route.method === method && route.pattern.test(pathname)) return route;
@@ -884,12 +996,47 @@ function matchRoute(method: string, pathname: string): Route | null {
 }
 
 /* ------------------------------------------------------------------ */
+/* Background jobs (Cloudflare Queues)                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Normalise a queue message body to a job object. Producers may send a
+ * JSON object directly or a JSON string; anything else becomes an
+ * `{ type: "unknown" }` job so it is logged, not silently dropped.
+ */
+function parseJobBody(body: unknown): Record<string, unknown> {
+  if (typeof body === "string") {
+    try {
+      const parsed: unknown = JSON.parse(body);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return { type: "unknown", raw: body };
+    }
+    return { type: "unknown" };
+  }
+  if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+    return body as Record<string, unknown>;
+  }
+  return { type: "unknown" };
+}
+
+/* ------------------------------------------------------------------ */
 /* Entry point                                                         */
 /* ------------------------------------------------------------------ */
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
+    // Versioned API: /api/v1/... is an alias for /api/... — strip the
+    // version prefix before routing so both prefixes share handlers,
+    // validation, pagination, rate limiting and auth.
+    const rawUrl = new URL(request.url);
+    const normalizedPath = normalizeApiPath(rawUrl.pathname);
+    const url =
+      normalizedPath === rawUrl.pathname
+        ? rawUrl
+        : new URL(request.url.replace(rawUrl.pathname, normalizedPath));
     const startedAt = Date.now();
 
     // CORS preflight — always allowed, no auth required.
@@ -949,5 +1096,71 @@ export default {
       }),
     );
     return response;
+  },
+
+  /**
+   * Queue consumer for the `musk-jobs` queue (binding MUSK_JOBS).
+   * Job types: `email`, `notification`, `media`. Each job is logged and
+   * marked processed; no external send happens here — this is the stub.
+   * Production wiring per type (do the real work here, then ack):
+   * - email: send via the configured mail provider (never log the body
+   *   or any token in it), then record the delivery.
+   * - notification: fan out to the recipient's notification preferences
+   *   / push subscription (see `notifications` in db/schema.sql).
+   * - media: run the post-upload step for an R2 object (transcode /
+   *   thumbnail / virus scan), then update `media_files`.
+   * Unknown job types are logged as `unknown-type` and acked, so a bad
+   * producer cannot poison the queue with infinite retries. A handler
+   * error on a single message is logged and the batch still acks — the
+   * message body is preserved in the log line's jobId/messageId for
+   * tracing, never the full payload.
+   */
+  async queue(batch: QueueBatchLike, env: Env): Promise<void> {
+    void env;
+    for (const message of batch.messages) {
+      const job = parseJobBody(message.body);
+      const type = typeof job.type === "string" ? job.type : "unknown";
+      const jobId = typeof job.id === "string" ? job.id : message.id;
+      try {
+        switch (type) {
+          case "email":
+          case "notification":
+          case "media":
+            console.log(
+              JSON.stringify({
+                queue: batch.queue,
+                job: type,
+                jobId,
+                messageId: message.id,
+                status: "processed",
+              }),
+            );
+            break;
+          default:
+            console.log(
+              JSON.stringify({
+                queue: batch.queue,
+                job: type,
+                jobId,
+                messageId: message.id,
+                status: "unknown-type",
+              }),
+            );
+            break;
+        }
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            queue: batch.queue,
+            job: type,
+            jobId,
+            messageId: message.id,
+            status: "error",
+            error: err instanceof Error ? err.message : "Unknown error",
+          }),
+        );
+      }
+    }
+    batch.ackAll();
   },
 };

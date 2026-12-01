@@ -13,6 +13,8 @@ function user(partial: Partial<User> & Pick<User, 'id' | 'username' | 'displayNa
     following: [],
     blocked: [],
     privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone', allowMentions: 'everyone', showActivity: true, discoverable: true },
+    onboardingComplete: true,
+    interests: [],
     createdAt: daysAgo(120),
     lastSeen: minutesAgo(5),
     ...partial,
@@ -90,7 +92,7 @@ export function buildSeed(): AppState {
         createdAt: daysAgo(150),
       },
       {
-        id: 'com-builders', name: 'Indie Builders', description: 'Founders and makers shipping small products, sharing numbers honestly.', category: 'Startups', color: '#F59E0B',
+        id: 'com-builders', name: 'Indie Builders', description: 'Founders and makers shipping small products, sharing numbers honestly.', category: 'Startups', color: '#1E3A5F',
         members: [{ userId: 'u-ken', role: 'owner' }, { userId: 'u-demo', role: 'member' }, { userId: 'u-ana', role: 'member' }],
         channels: [
           { id: 'ch-ship', communityId: 'com-builders', name: 'ship-it', description: 'What did you ship this week?', type: 'text' },
@@ -180,9 +182,9 @@ export function buildSeed(): AppState {
       { id: 'an1', title: 'Welcome to MUSK', body: 'Everything connects here. Explore chats, communities and live rooms.', createdAt: daysAgo(1), authorId: 'u-admin' },
     ],
     plans: [
-      { id: 'plan-free', name: 'Free', priceMonthly: 0, features: ['Messaging & feed', 'Join communities', '1 workspace'] },
-      { id: 'plan-pro', name: 'Pro', priceMonthly: 9, features: ['Everything in Free', 'AI assistant', 'Unlimited workspaces', 'Priority support'] },
-      { id: 'plan-business', name: 'Business', priceMonthly: 19, features: ['Everything in Pro', 'Business tools', 'Live rooms hosting', 'Advanced analytics'] },
+      { id: 'plan-free', name: 'Free', priceMonthly: 0, features: ['Messaging & feed', 'Join communities', '1 workspace'], entitlements: ['Standard-length posts', 'Community access'] },
+      { id: 'plan-pro', name: 'Pro', priceMonthly: 9, features: ['Everything in Free', 'AI assistant', 'Unlimited workspaces', 'Priority support'], entitlements: ['Longer posts', 'AI credits (100 / month)', 'Verification request'] },
+      { id: 'plan-business', name: 'Business', priceMonthly: 19, features: ['Everything in Pro', 'Business tools', 'Live rooms hosting', 'Advanced analytics'], entitlements: ['Longer posts', 'AI credits (500 / month)', 'Verification request', 'Business tools'] },
     ],
     subscribers: [
       { id: 'sub1', userId: 'u-maya', planId: 'plan-pro', since: daysAgo(40), active: true },
@@ -202,6 +204,7 @@ export function buildSeed(): AppState {
       accent: 'navy',
       notifications: { likes: true, follows: true, messages: true, mentions: true, announcements: true, live: true },
       twoFactor: false,
+      sidebarCollapsed: false,
     },
     verificationRequests: [
       { id: 'vr1', userId: 'u-nova', kind: 'business', status: 'pending', createdAt: daysAgo(2) },
@@ -266,6 +269,7 @@ export function buildSeed(): AppState {
     savedSearches: ['design systems', 'Lisbon photography'],
     recentSearches: ['design systems', 'Maya Chen', 'Indie Builders'],
     myPlanId: 'plan-pro',
+    aiCreditsUsed: 12,
     contactMessages: [
       { id: 'cm1', name: 'Adaeze O.', email: 'adaeze@example.com', subject: 'Partnership enquiry', body: 'Hello — we would love to talk about a community partnership with MUSK.', createdAt: daysAgo(2) },
     ],
