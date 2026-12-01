@@ -6,19 +6,29 @@
 .dark { color-scheme: dark; }
 
 html, body, #root { height: 100%; }
-body { @apply bg-slate-100 text-slate-900 dark:bg-navy-950 dark:text-slate-100 antialiased; font-family: Inter, system-ui, sans-serif; }
-h1, h2, h3, .font-display { font-family: Sora, Inter, system-ui, sans-serif; }
+body { @apply bg-mist text-slate-900 dark:bg-navy-950 dark:text-slate-100 antialiased; font-family: Inter, system-ui, sans-serif; }
+
+/* Restrained base heading sizes — pages set their own classes where needed. */
+h1 { font-size: 1.25rem; line-height: 1.4; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.125rem; line-height: 1.45; font-weight: 700; letter-spacing: -0.01em; }
+h3 { font-size: 1rem; line-height: 1.5; font-weight: 600; }
+
+/* Compatibility shim: the old display font was Sora; everything is Inter now. */
+.font-display { font-family: Inter, system-ui, sans-serif; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { @apply bg-slate-300 dark:bg-navy-600 rounded-full; }
+::-webkit-scrollbar-thumb { @apply bg-slate-300 dark:bg-navy-700 rounded-full; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-.gradient-text { background: linear-gradient(90deg, #7857FF, #36D6E7); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.gradient-bg { background: linear-gradient(135deg, #7857FF, #36D6E7); }
-.glass { @apply bg-white/80 dark:bg-navy-900/80 backdrop-blur-xl; }
-
 input, textarea, select { outline: none; }
-input:focus, textarea:focus, select:focus { border-color: #7857FF !important; box-shadow: 0 0 0 3px rgba(120,87,255,0.18); }
-button:focus-visible, a:focus-visible { outline: 2px solid #7857FF; outline-offset: 2px; }
+input:focus, textarea:focus, select:focus { border-color: #2864DC !important; box-shadow: 0 0 0 3px rgba(40,100,220,0.16); }
+button:focus-visible, a:focus-visible { outline: 2px solid #2864DC; outline-offset: 2px; }
 
-.skeleton { background: linear-gradient(90deg, rgba(148,163,184,.25) 25%, rgba(148,163,184,.45) 50%, rgba(148,163,184,.25) 75%); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+/* Plain soft-grey pulse skeleton — no shimmer gradient. */
+@keyframes skeletonPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.skeleton { background: #E3E8EF; animation: skeletonPulse 1.6s ease-in-out infinite; }
+.dark .skeleton { background: #1B3A5E; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import type { AppState, Message, MuskNotification, Post, User } from './types'
+import type { AccountList, AppState, Article, BookmarkCollection, Bot, BroadcastChannel, DevApp, FollowRequest, Invoice, MediaFile, Message, MuskEvent, MuskNotification, Post, SupportTicket, User, Webhook } from './types'
 import { buildSeed } from './seed'
 import { DEMO_CREDENTIALS, sha256Hex, uid, nowIso } from './utils'
 
@@ -14,12 +14,44 @@ const verifyCodes = new Map<string, string>()
 
 const STORAGE_KEY = 'musk-state-v1'
 
+// Old persisted state lacks the fields added later. Merge the seed defaults
+// for any missing array/object field so an old localStorage copy never
+// crashes the app — stored data always wins where it exists.
+const ACCENT_MIGRATION: Record<string, AppState['settings']['accent']> = { violet: 'navy', cyan: 'royal', rose: 'slate' }
+
+function mergeWithSeed(parsed: Partial<AppState>): AppState {
+  const seed = buildSeed()
+  const merged = { ...seed, ...parsed } as AppState
+  ;(Object.keys(seed) as (keyof AppState)[]).forEach((key) => {
+    const seedVal = seed[key] as unknown
+    const parsedVal = (parsed as Record<string, unknown>)[key]
+    if (Array.isArray(seedVal) && !Array.isArray(parsedVal)) (merged as unknown as Record<string, unknown>)[key] = seedVal
+    if (seedVal && typeof seedVal === 'object' && !Array.isArray(seedVal) && (parsedVal === undefined || parsedVal === null)) (merged as unknown as Record<string, unknown>)[key] = seedVal
+  })
+  // Nested objects merge, so one missing nested key never wipes the rest.
+  merged.settings = { ...seed.settings, ...(parsed.settings ?? {}), notifications: { ...seed.settings.notifications, ...(parsed.settings?.notifications ?? {}) } }
+  merged.featureFlags = { ...seed.featureFlags, ...(parsed.featureFlags ?? {}) }
+  merged.quietHours = { ...seed.quietHours, ...(parsed.quietHours ?? {}) }
+  merged.ai = { ...seed.ai, ...(parsed.ai ?? {}) }
+  // Migrate the old accent values ('violet' | 'cyan' | 'rose') to the new set.
+  const accent = (parsed.settings as { accent?: string } | undefined)?.accent
+  merged.settings.accent = accent === 'navy' || accent === 'royal' || accent === 'slate' ? accent : ACCENT_MIGRATION[accent ?? ''] ?? 'navy'
+  if (merged.settings.theme !== 'dark' && merged.settings.theme !== 'light') merged.settings.theme = seed.settings.theme
+  // Old users lack the new privacy fields — fill them from the seed defaults.
+  const defaultPrivacy = seed.users[0]?.privacy
+  if (defaultPrivacy) merged.users = merged.users.map((u) => ({ ...u, privacy: { ...defaultPrivacy, ...(u.privacy ?? {}) } }))
+  // Old communities / businesses lack the new fields — fill the required ones.
+  merged.communities = merged.communities.map((c) => ({ ...c, isPrivate: c.isPrivate ?? false, rules: c.rules ?? [], joinQuestions: c.joinQuestions ?? [], bannedIds: c.bannedIds ?? [], mutedIds: c.mutedIds ?? [] }))
+  merged.businesses = merged.businesses.map((b) => ({ ...b, catalogue: b.catalogue ?? [], labels: b.labels ?? [] }))
+  return merged
+}
+
 function loadState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as AppState
-      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.posts)) return parsed
+      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.posts)) return mergeWithSeed(parsed)
     }
   } catch {
     /* corrupted storage — fall through to seed */
@@ -108,7 +140,70 @@ export interface StoreApi {
   addCall: (peerId: string, kind: 'audio' | 'video', direction: 'in' | 'out', durationSec: number, missed: boolean) => void
   // settings / account
   setTheme: (t: 'dark' | 'light') => void
-  setAccent: (a: 'violet' | 'cyan' | 'rose') => void
+  setAccent: (a: 'navy' | 'royal' | 'slate') => void
+  // articles
+  createArticle: (title: string, body: string, opts?: { excerpt?: string; tags?: string[]; coverUrl?: string; status?: Article['status']; scheduledAt?: string }) => string
+  updateArticle: (id: string, patch: Partial<Article>) => void
+  publishArticle: (id: string) => void
+  deleteArticle: (id: string) => void
+  likeArticle: (id: string) => void
+  // events
+  createEvent: (title: string, startAt: string, endAt: string, opts?: { description?: string; coverUrl?: string; communityId?: string; timezone?: string; location?: string; online?: boolean }) => string
+  rsvpEvent: (id: string) => void
+  cancelRsvpEvent: (id: string) => void
+  deleteEvent: (id: string) => void
+  // broadcast channels
+  createBroadcastChannel: (name: string, description: string, type: 'public' | 'private') => string
+  subscribeBroadcast: (id: string) => void
+  postBroadcast: (id: string, text: string) => void
+  deleteBroadcast: (id: string) => void
+  // lists & bookmark collections
+  createList: (name: string, description: string, isPublic: boolean) => string
+  addUserToList: (listId: string, userId: string) => void
+  removeUserFromList: (listId: string, userId: string) => void
+  deleteList: (id: string) => void
+  createCollection: (name: string) => string
+  savePostToCollection: (collectionId: string, postId: string) => void
+  saveArticleToCollection: (collectionId: string, articleId: string) => void
+  deleteCollection: (id: string) => void
+  // developer
+  registerDevApp: (name: string, description: string, redirectUris: string[], scopes: string[]) => { id: string; clientId: string }
+  suspendDevApp: (id: string) => void
+  createWebhook: (appId: string, url: string, events: string[]) => string
+  toggleWebhook: (id: string) => void
+  deleteWebhook: (id: string) => void
+  installBot: (botId: string, communityId: string) => void
+  removeBot: (botId: string, communityId: string) => void
+  // media
+  addMediaFile: (name: string, kind: MediaFile['kind'], sizeBytes: number) => string
+  deleteMediaFile: (id: string) => void
+  // support
+  createTicket: (subject: string, category: string, body: string) => string
+  replyTicket: (id: string, text: string) => void
+  setTicketStatus: (id: string, status: SupportTicket['status']) => void
+  // plans / billing
+  selectPlan: (planId: string) => void
+  addInvoice: (userId: string, planId: string, amount: number, status: Invoice['status']) => string
+  // social extras
+  pinPost: (id: string) => void
+  unpinPost: (id: string) => void
+  saveDraft: (text: string) => string
+  deleteDraft: (id: string) => void
+  saveSearch: (q: string) => void
+  removeSavedSearch: (q: string) => void
+  setLanguage: (lang: 'en' | 'es' | 'fr') => void
+  setTextSize: (size: 'normal' | 'large') => void
+  setTimezone: (tz: string) => void
+  setQuietHours: (patch: Partial<AppState['quietHours']>) => void
+  toggleMutedCategory: (cat: string) => void
+  sendFollowRequest: (userId: string) => void
+  decideFollowRequest: (id: string, approved: boolean) => void
+  removeFollower: (userId: string) => void
+  exportMyData: () => string
+  submitContact: (name: string, email: string, subject: string, body: string) => void
+  // admin extras
+  setAdminRole: (userId: string, role: User['role']) => void
+  adminSetPlanPrice: (planId: string, price: number) => void
   setTwoFactor: (v: boolean) => void
   revokeSession: (id: string) => void
   deleteAccount: () => void
@@ -220,10 +315,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const id = uid()
         const code = String(Math.floor(100000 + Math.random() * 900000))
         verifyCodes.set(cleanEmail, code)
-        const colors = ['#7857FF', '#36D6E7', '#EC4899', '#F59E0B', '#22C55E']
+        const colors = ['#142B4A', '#2864DC', '#64748B', '#F59E0B', '#22C55E']
         update((s) => ({
           ...s,
-          users: [...s.users, { id, username: cleanUser, displayName: displayName.trim(), email: cleanEmail, bio: '', avatarColor: colors[s.users.length % colors.length], verified: false, online: true, role: 'user', status: 'active', followers: [], following: [], blocked: [], privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone' }, createdAt: nowIso(), lastSeen: nowIso() }],
+          users: [...s.users, { id, username: cleanUser, displayName: displayName.trim(), email: cleanEmail, bio: '', avatarColor: colors[s.users.length % colors.length], verified: false, online: true, role: 'user', status: 'active', followers: [], following: [], blocked: [], privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone', allowMentions: 'everyone', showActivity: true, discoverable: true }, createdAt: nowIso(), lastSeen: nowIso() }],
           currentUserId: id,
         }))
         return { ok: true, verifyCode: code }
@@ -344,7 +439,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createGroup: (name, memberIds) => {
         const m = needMe()
         const id = uid()
-        update((s) => ({ ...s, conversations: [{ id, type: 'group', name, memberIds: [...new Set([...memberIds, m?.id ?? 'u-demo'])], avatarColor: '#7857FF', muted: false, archived: false, createdAt: nowIso() }, ...s.conversations] }))
+        update((s) => ({ ...s, conversations: [{ id, type: 'group', name, memberIds: [...new Set([...memberIds, m?.id ?? 'u-demo'])], avatarColor: '#142B4A', muted: false, archived: false, createdAt: nowIso() }, ...s.conversations] }))
         return id
       },
       createDm: (userId) => {
@@ -425,7 +520,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const id = uid()
         update((s) => ({
           ...s,
-          communities: [{ id, name, description, category, color: '#7857FF', members: [{ userId: m?.id ?? 'u-demo', role: 'owner' }], channels: [{ id: uid(), communityId: id, name: 'general', description: 'Open discussion', type: 'text' }], createdAt: nowIso() }, ...s.communities],
+          communities: [{ id, name, description, category, color: '#142B4A', members: [{ userId: m?.id ?? 'u-demo', role: 'owner' }], channels: [{ id: uid(), communityId: id, name: 'general', description: 'Open discussion', type: 'text' }], isPrivate: false, rules: [], joinQuestions: [], bannedIds: [], mutedIds: [], createdAt: nowIso() }, ...s.communities],
         }))
         return id
       },
@@ -472,7 +567,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createTeam: (name, description) => {
         const m = needMe()
         const id = uid()
-        update((s) => ({ ...s, teams: [{ id, name, description, color: '#36D6E7', memberIds: [m?.id ?? 'u-demo'] }, ...s.teams] }))
+        update((s) => ({ ...s, teams: [{ id, name, description, color: '#2864DC', memberIds: [m?.id ?? 'u-demo'] }, ...s.teams] }))
         return id
       },
       createProject: (teamId, name, description) => {
@@ -492,7 +587,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createBusiness: (name, category, description) => {
         const m = needMe()
         const id = uid()
-        update((s) => ({ ...s, businesses: [{ id, ownerId: m?.id ?? 'u-demo', name, category, description, verified: false, verificationStatus: 'none', teamMemberIds: [m?.id ?? 'u-demo'], announcements: [] }, ...s.businesses] }))
+        update((s) => ({ ...s, businesses: [{ id, ownerId: m?.id ?? 'u-demo', name, category, description, verified: false, verificationStatus: 'none', teamMemberIds: [m?.id ?? 'u-demo'], announcements: [], catalogue: [], labels: [] }, ...s.businesses] }))
         return id
       },
       updateBusiness: (id, patch) => update((s) => ({ ...s, businesses: s.businesses.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
@@ -550,6 +645,299 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       sendBroadcast: (title, body) => {
         update((s) => ({ ...s, notifications: [...s.users.map((u) => ({ id: uid(), userId: u.id, kind: 'announcement' as const, title, body, read: false, createdAt: nowIso() })), ...s.notifications] }))
       },
+      // ---- articles ----
+      createArticle: (title, body, opts) => {
+        const m = needMe()
+        const id = uid()
+        const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'article'
+        const article: Article = { id, authorId: m?.id ?? 'u-demo', title: title.trim(), slug: `${base}-${id.slice(0, 4)}`, excerpt: opts?.excerpt ?? body.slice(0, 140), body, coverUrl: opts?.coverUrl, tags: opts?.tags ?? [], status: opts?.status ?? 'draft', scheduledAt: opts?.scheduledAt, views: 0, likes: [], createdAt: nowIso() }
+        update((s) => ({ ...s, articles: [article, ...s.articles] }))
+        pushToast({ title: 'Article saved', body: article.status === 'published' ? 'Your article is live.' : 'Saved as a draft.', kind: 'success' })
+        return id
+      },
+      updateArticle: (id, patch) => update((s) => ({ ...s, articles: s.articles.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
+      publishArticle: (id) => {
+        update((s) => ({ ...s, articles: s.articles.map((a) => (a.id === id ? { ...a, status: 'published' as const, scheduledAt: undefined } : a)) }))
+        pushToast({ title: 'Article published', kind: 'success' })
+      },
+      deleteArticle: (id) => {
+        update((s) => ({ ...s, articles: s.articles.filter((a) => a.id !== id), collections: s.collections.map((c) => ({ ...c, articleIds: c.articleIds.filter((x) => x !== id) })) }))
+        pushToast({ title: 'Article deleted', kind: 'info' })
+      },
+      likeArticle: (id) => {
+        const m = needMe(); if (!m) return
+        update((s) => ({ ...s, articles: s.articles.map((a) => (a.id === id ? { ...a, likes: a.likes.includes(m.id) ? a.likes.filter((x) => x !== m.id) : [...a.likes, m.id] } : a)) }))
+      },
+
+      // ---- events ----
+      createEvent: (title, startAt, endAt, opts) => {
+        const m = needMe()
+        const id = uid()
+        const ev: MuskEvent = { id, title: title.trim(), description: opts?.description ?? '', coverUrl: opts?.coverUrl, hostId: m?.id ?? 'u-demo', communityId: opts?.communityId, startAt, endAt, timezone: opts?.timezone ?? stateRef.current.timezone ?? 'Africa/Lagos', location: opts?.location ?? '', online: opts?.online ?? false, rsvpIds: [m?.id ?? 'u-demo'], createdAt: nowIso() }
+        update((s) => ({ ...s, events: [ev, ...s.events] }))
+        pushToast({ title: 'Event created', body: title, kind: 'success' })
+        return id
+      },
+      rsvpEvent: (id) => {
+        const m = needMe(); if (!m) return
+        update((s) => ({ ...s, events: s.events.map((e) => (e.id === id && !e.rsvpIds.includes(m.id) ? { ...e, rsvpIds: [...e.rsvpIds, m.id] } : e)) }))
+        pushToast({ title: 'You are going', kind: 'success' })
+      },
+      cancelRsvpEvent: (id) => {
+        const m = needMe(); if (!m) return
+        update((s) => ({ ...s, events: s.events.map((e) => (e.id === id ? { ...e, rsvpIds: e.rsvpIds.filter((x) => x !== m.id) } : e)) }))
+        pushToast({ title: 'RSVP cancelled', kind: 'info' })
+      },
+      deleteEvent: (id) => {
+        update((s) => ({ ...s, events: s.events.filter((e) => e.id !== id) }))
+        pushToast({ title: 'Event deleted', kind: 'info' })
+      },
+
+      // ---- broadcast channels ----
+      createBroadcastChannel: (name, description, type) => {
+        const m = needMe()
+        const id = uid()
+        const ch: BroadcastChannel = { id, name: name.trim(), description, ownerId: m?.id ?? 'u-demo', subscribers: [m?.id ?? 'u-demo'], type, posts: [], createdAt: nowIso() }
+        update((s) => ({ ...s, broadcastChannels: [ch, ...s.broadcastChannels] }))
+        pushToast({ title: 'Broadcast channel created', body: name, kind: 'success' })
+        return id
+      },
+      subscribeBroadcast: (id) => {
+        const m = needMe(); if (!m) return
+        const ch = stateRef.current.broadcastChannels.find((c) => c.id === id)
+        if (!ch || ch.subscribers.includes(m.id)) return
+        update((s) => ({ ...s, broadcastChannels: s.broadcastChannels.map((c) => (c.id === id ? { ...c, subscribers: [...c.subscribers, m.id] } : c)) }))
+        pushToast({ title: `Subscribed to ${ch.name}`, kind: 'success' })
+      },
+      postBroadcast: (id, text) => {
+        const m = needMe(); if (!m || !text.trim()) return
+        update((s) => ({ ...s, broadcastChannels: s.broadcastChannels.map((c) => (c.id === id ? { ...c, posts: [...c.posts, { id: uid(), authorId: m.id, text: text.trim(), createdAt: nowIso() }] } : c)) }))
+      },
+      deleteBroadcast: (id) => {
+        update((s) => ({ ...s, broadcastChannels: s.broadcastChannels.filter((c) => c.id !== id) }))
+        pushToast({ title: 'Broadcast channel deleted', kind: 'info' })
+      },
+
+      // ---- lists & bookmark collections ----
+      createList: (name, description, isPublic) => {
+        const m = needMe()
+        const id = uid()
+        const list: AccountList = { id, ownerId: m?.id ?? 'u-demo', name: name.trim(), description, memberIds: [], public: isPublic, createdAt: nowIso() }
+        update((s) => ({ ...s, lists: [list, ...s.lists] }))
+        pushToast({ title: 'List created', body: name, kind: 'success' })
+        return id
+      },
+      addUserToList: (listId, userId) => update((s) => ({ ...s, lists: s.lists.map((l) => (l.id === listId && !l.memberIds.includes(userId) ? { ...l, memberIds: [...l.memberIds, userId] } : l)) })),
+      removeUserFromList: (listId, userId) => update((s) => ({ ...s, lists: s.lists.map((l) => (l.id === listId ? { ...l, memberIds: l.memberIds.filter((x) => x !== userId) } : l)) })),
+      deleteList: (id) => {
+        update((s) => ({ ...s, lists: s.lists.filter((l) => l.id !== id) }))
+        pushToast({ title: 'List deleted', kind: 'info' })
+      },
+      createCollection: (name) => {
+        const m = needMe()
+        const id = uid()
+        const col: BookmarkCollection = { id, ownerId: m?.id ?? 'u-demo', name: name.trim(), postIds: [], articleIds: [], createdAt: nowIso() }
+        update((s) => ({ ...s, collections: [col, ...s.collections] }))
+        pushToast({ title: 'Collection created', body: name, kind: 'success' })
+        return id
+      },
+      savePostToCollection: (collectionId, postId) => {
+        update((s) => ({ ...s, collections: s.collections.map((c) => (c.id === collectionId && !c.postIds.includes(postId) ? { ...c, postIds: [...c.postIds, postId] } : c)) }))
+        pushToast({ title: 'Post saved to collection', kind: 'success' })
+      },
+      saveArticleToCollection: (collectionId, articleId) => {
+        update((s) => ({ ...s, collections: s.collections.map((c) => (c.id === collectionId && !c.articleIds.includes(articleId) ? { ...c, articleIds: [...c.articleIds, articleId] } : c)) }))
+        pushToast({ title: 'Article saved to collection', kind: 'success' })
+      },
+      deleteCollection: (id) => {
+        update((s) => ({ ...s, collections: s.collections.filter((c) => c.id !== id) }))
+        pushToast({ title: 'Collection deleted', kind: 'info' })
+      },
+
+      // ---- developer ----
+      registerDevApp: (name, description, redirectUris, scopes) => {
+        const m = needMe()
+        const id = uid()
+        const clientId = `msk_app_${uid()}${uid()}`
+        const app: DevApp = { id, ownerId: m?.id ?? 'u-demo', name: name.trim(), description, redirectUris, scopes, clientId, status: 'active', createdAt: nowIso() }
+        update((s) => ({ ...s, devApps: [app, ...s.devApps] }))
+        pushToast({ title: 'App registered', body: name, kind: 'success' })
+        return { id, clientId }
+      },
+      suspendDevApp: (id) => {
+        update((s) => ({ ...s, devApps: s.devApps.map((a) => (a.id === id ? { ...a, status: 'suspended' as const } : a)) }))
+        pushToast({ title: 'App suspended', kind: 'info' })
+      },
+      createWebhook: (appId, url, events) => {
+        const id = uid()
+        const wh: Webhook = { id, appId, url, events, active: true, deliveries: [] }
+        update((s) => ({ ...s, webhooks: [wh, ...s.webhooks] }))
+        pushToast({ title: 'Webhook created', kind: 'success' })
+        return id
+      },
+      toggleWebhook: (id) => update((s) => ({ ...s, webhooks: s.webhooks.map((w) => (w.id === id ? { ...w, active: !w.active } : w)) })),
+      deleteWebhook: (id) => update((s) => ({ ...s, webhooks: s.webhooks.filter((w) => w.id !== id) })),
+      installBot: (botId, communityId) => {
+        update((s) => ({ ...s, bots: s.bots.map((b) => (b.id === botId && !b.installedCommunityIds.includes(communityId) ? { ...b, installedCommunityIds: [...b.installedCommunityIds, communityId] } : b)) }))
+        pushToast({ title: 'Bot installed in community', kind: 'success' })
+      },
+      removeBot: (botId, communityId) => update((s) => ({ ...s, bots: s.bots.map((b) => (b.id === botId ? { ...b, installedCommunityIds: b.installedCommunityIds.filter((x) => x !== communityId) } : b)) })),
+
+      // ---- media ----
+      addMediaFile: (name, kind, sizeBytes) => {
+        const m = needMe()
+        const id = uid()
+        const file: MediaFile = { id, ownerId: m?.id ?? 'u-demo', name, kind, sizeBytes, createdAt: nowIso() }
+        update((s) => ({ ...s, media: [file, ...s.media] }))
+        return id
+      },
+      deleteMediaFile: (id) => update((s) => ({ ...s, media: s.media.filter((f) => f.id !== id) })),
+
+      // ---- support ----
+      createTicket: (subject, category, body) => {
+        const m = needMe()
+        const id = uid()
+        const ticket: SupportTicket = { id, userId: m?.id ?? 'u-demo', subject: subject.trim(), category, status: 'open', priority: 'normal', messages: [{ id: uid(), authorId: m?.id ?? 'u-demo', text: body, createdAt: nowIso() }], createdAt: nowIso() }
+        update((s) => ({ ...s, tickets: [ticket, ...s.tickets] }))
+        pushToast({ title: 'Support ticket created', body: subject, kind: 'success' })
+        return id
+      },
+      replyTicket: (id, text) => {
+        const m = needMe(); if (!m || !text.trim()) return
+        update((s) => ({
+          ...s,
+          tickets: s.tickets.map((t) => {
+            if (t.id !== id) return t
+            const staffReply = m.id !== t.userId && t.status === 'open'
+            return { ...t, status: staffReply ? 'in_progress' as const : t.status, messages: [...t.messages, { id: uid(), authorId: m.id, text: text.trim(), createdAt: nowIso() }] }
+          }),
+        }))
+      },
+      setTicketStatus: (id, status) => update((s) => ({ ...s, tickets: s.tickets.map((t) => (t.id === id ? { ...t, status } : t)) })),
+
+      // ---- plans / billing ----
+      selectPlan: (planId) => {
+        const m = needMe(); if (!m) return
+        const plan = stateRef.current.plans.find((p) => p.id === planId)
+        if (!plan) return
+        update((s) => ({
+          ...s,
+          myPlanId: planId,
+          subscribers: s.subscribers.some((sub) => sub.userId === m.id)
+            ? s.subscribers.map((sub) => (sub.userId === m.id ? { ...sub, planId, active: true } : sub))
+            : [...s.subscribers, { id: uid(), userId: m.id, planId, since: nowIso(), active: true }],
+        }))
+        pushToast({ title: `Switched to ${plan.name}`, kind: 'success' })
+      },
+      addInvoice: (userId, planId, amount, status) => {
+        const id = uid()
+        const inv: Invoice = { id, userId, planId, amount, status, createdAt: nowIso() }
+        update((s) => ({ ...s, invoices: [inv, ...s.invoices] }))
+        return id
+      },
+
+      // ---- social extras ----
+      pinPost: (id) => {
+        update((s) => ({ ...s, pinnedPostIds: [...new Set([...s.pinnedPostIds, id])] }))
+        pushToast({ title: 'Post pinned', kind: 'success' })
+      },
+      unpinPost: (id) => update((s) => ({ ...s, pinnedPostIds: s.pinnedPostIds.filter((x) => x !== id) })),
+      saveDraft: (text) => {
+        const id = uid()
+        update((s) => ({ ...s, drafts: [{ id, text, createdAt: nowIso() }, ...s.drafts] }))
+        return id
+      },
+      deleteDraft: (id) => update((s) => ({ ...s, drafts: s.drafts.filter((d) => d.id !== id) })),
+      saveSearch: (q) => {
+        const query = q.trim(); if (!query) return
+        update((s) => ({ ...s, savedSearches: [query, ...s.savedSearches.filter((x) => x !== query)], recentSearches: [query, ...s.recentSearches.filter((x) => x !== query)].slice(0, 10) }))
+      },
+      removeSavedSearch: (q) => update((s) => ({ ...s, savedSearches: s.savedSearches.filter((x) => x !== q) })),
+      setLanguage: (lang) => update((s) => ({ ...s, language: lang })),
+      setTextSize: (size) => update((s) => ({ ...s, textSize: size })),
+      setTimezone: (tz) => update((s) => ({ ...s, timezone: tz })),
+      setQuietHours: (patch) => update((s) => ({ ...s, quietHours: { ...s.quietHours, ...patch } })),
+      toggleMutedCategory: (cat) => update((s) => ({ ...s, mutedCategories: s.mutedCategories.includes(cat) ? s.mutedCategories.filter((x) => x !== cat) : [...s.mutedCategories, cat] })),
+      sendFollowRequest: (userId) => {
+        const m = needMe(); if (!m || m.id === userId) return
+        const target = stateRef.current.users.find((u) => u.id === userId)
+        if (!target) return
+        if (m.following.includes(userId)) { pushToast({ title: 'Already following', kind: 'info' }); return }
+        if (stateRef.current.followRequests.some((r) => r.fromId === m.id && r.toId === userId && r.status === 'pending')) { pushToast({ title: 'Follow request already sent', kind: 'info' }); return }
+        if (target.privacy.profilePublic) {
+          update((s) => ({
+            ...s,
+            users: s.users.map((u) => {
+              if (u.id === m.id) return { ...u, following: [...new Set([...u.following, userId])] }
+              if (u.id === userId) return { ...u, followers: [...new Set([...u.followers, m.id])] }
+              return u
+            }),
+          }))
+          pushToast({ title: `Following ${target.displayName}`, kind: 'success' })
+          return
+        }
+        const req: FollowRequest = { id: uid(), fromId: m.id, toId: userId, status: 'pending' }
+        update((s) => ({ ...s, followRequests: [req, ...s.followRequests] }))
+        notify({ kind: 'follow', title: `${m.displayName} wants to follow you`, body: 'Approve or decline the follow request.', actorId: m.id }, userId)
+        pushToast({ title: 'Follow request sent', body: `${target.displayName} has a private profile.`, kind: 'success' })
+      },
+      decideFollowRequest: (id, approved) => {
+        const req = stateRef.current.followRequests.find((r) => r.id === id)
+        if (!req) return
+        update((s) => ({
+          ...s,
+          followRequests: s.followRequests.map((r) => (r.id === id ? { ...r, status: approved ? 'approved' as const : 'declined' as const } : r)),
+          users: approved
+            ? s.users.map((u) => {
+                if (u.id === req.fromId) return { ...u, following: [...new Set([...u.following, req.toId])] }
+                if (u.id === req.toId) return { ...u, followers: [...new Set([...u.followers, req.fromId])] }
+                return u
+              })
+            : s.users,
+        }))
+        if (approved) notify({ kind: 'follow', title: 'Your follow request was approved', body: '', actorId: req.toId }, req.fromId)
+        pushToast({ title: approved ? 'Follow request approved' : 'Follow request declined', kind: approved ? 'success' : 'info' })
+      },
+      removeFollower: (userId) => {
+        const m = needMe(); if (!m) return
+        update((s) => ({
+          ...s,
+          users: s.users.map((u) => {
+            if (u.id === m.id) return { ...u, followers: u.followers.filter((x) => x !== userId) }
+            if (u.id === userId) return { ...u, following: u.following.filter((x) => x !== m.id) }
+            return u
+          }),
+        }))
+        pushToast({ title: 'Follower removed', kind: 'info' })
+      },
+      exportMyData: () => {
+        const m = needMe()
+        const cur = stateRef.current
+        const data = {
+          exportedAt: nowIso(),
+          user: m ?? null,
+          posts: cur.posts.filter((p) => p.authorId === m?.id),
+          messages: cur.messages.filter((x) => x.senderId === m?.id),
+          articles: cur.articles.filter((a) => a.authorId === m?.id),
+        }
+        return JSON.stringify(data, null, 2)
+      },
+      submitContact: (name, email, subject, body) => {
+        update((s) => ({ ...s, contactMessages: [{ id: uid(), name, email, subject, body, createdAt: nowIso() }, ...s.contactMessages] }))
+        pushToast({ title: 'Message sent', body: 'Thanks — we will get back to you.', kind: 'success' })
+      },
+
+      // ---- admin extras ----
+      setAdminRole: (userId, role) => {
+        adminAction('set_role', `${userId} -> ${role}`)
+        update((s) => ({ ...s, users: s.users.map((u) => (u.id === userId ? { ...u, role } : u)) }))
+      },
+      adminSetPlanPrice: (planId, price) => {
+        adminAction('set_plan_price', `${planId} -> $${price}/mo`)
+        update((s) => ({ ...s, plans: s.plans.map((p) => (p.id === planId ? { ...p, priceMonthly: price } : p)) }))
+        pushToast({ title: 'Plan price updated', kind: 'success' })
+      },
+
       resetDemoData: () => {
         localStorage.removeItem(STORAGE_KEY)
         setState(buildSeed())

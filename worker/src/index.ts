@@ -261,6 +261,107 @@ function sampleNotifications(): unknown[] {
   return [];
 }
 
+function sampleArticles(): unknown[] {
+  return [];
+}
+
+function sampleEvents(): unknown[] {
+  return [];
+}
+
+function sampleChannels(): unknown[] {
+  return [];
+}
+
+function sampleDevApps(): unknown[] {
+  return [];
+}
+
+function sampleTickets(): unknown[] {
+  return [];
+}
+
+function sampleMedia(): unknown[] {
+  return [];
+}
+
+/** Validate a required string body field (1..max chars after trim). */
+function reqStr(
+  body: Record<string, unknown>,
+  field: string,
+  max: number,
+): string | null {
+  const v = body[field];
+  if (typeof v !== "string" || v.trim().length < 1 || v.length > max) return null;
+  return v.trim();
+}
+
+/** Validate an optional string body field (at most max chars). */
+function optStr(
+  body: Record<string, unknown>,
+  field: string,
+  max: number,
+): string | null {
+  const v = body[field];
+  if (v === undefined) return null;
+  if (typeof v !== "string" || v.length > max) return "__invalid__";
+  return v;
+}
+
+/** Validate an ISO date string body field. */
+function reqIso(body: Record<string, unknown>, field: string): string | null {
+  const v = body[field];
+  if (typeof v !== "string") return null;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return null;
+  return v;
+}
+
+/** Last path segment (an :id) for routes like /api/tickets/<id>/replies. */
+function lastSegment(pathname: string): string {
+  const parts = pathname.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? "";
+}
+
+/** Segment before the last one, e.g. the ticket id in /api/tickets/<id>/replies. */
+function secondLastSegment(pathname: string): string {
+  const parts = pathname.split("/").filter(Boolean);
+  return parts[parts.length - 2] ?? "";
+}
+
+const DOCS = [
+  { method: "GET", path: "/health", auth: "public" },
+  { method: "GET", path: "/api/docs", auth: "public" },
+  { method: "GET", path: "/api/feed", auth: "public" },
+  { method: "GET", path: "/api/conversations", auth: "bearer" },
+  { method: "POST", path: "/api/messages", auth: "bearer" },
+  { method: "GET", path: "/api/posts", auth: "public" },
+  { method: "POST", path: "/api/posts", auth: "bearer" },
+  { method: "GET", path: "/api/communities", auth: "public" },
+  { method: "POST", path: "/api/communities", auth: "bearer" },
+  { method: "GET", path: "/api/live", auth: "public" },
+  { method: "GET", path: "/api/notifications", auth: "bearer" },
+  { method: "GET", path: "/api/articles", auth: "public" },
+  { method: "POST", path: "/api/articles", auth: "bearer" },
+  { method: "GET", path: "/api/events", auth: "public" },
+  { method: "POST", path: "/api/events", auth: "bearer" },
+  { method: "GET", path: "/api/channels", auth: "public" },
+  { method: "POST", path: "/api/channels", auth: "bearer" },
+  { method: "GET", path: "/api/developer/apps", auth: "bearer" },
+  { method: "POST", path: "/api/developer/apps", auth: "bearer" },
+  { method: "POST", path: "/api/developer/apps/:id/suspend", auth: "bearer" },
+  { method: "GET", path: "/api/tickets", auth: "bearer" },
+  { method: "POST", path: "/api/tickets", auth: "bearer" },
+  { method: "POST", path: "/api/tickets/:id/replies", auth: "bearer" },
+  { method: "GET", path: "/api/media", auth: "bearer" },
+  { method: "POST", path: "/api/media", auth: "bearer" },
+  { method: "GET", path: "/api/admin/overview", auth: "admin" },
+  { method: "GET", path: "/api/admin/users", auth: "admin" },
+  { method: "GET", path: "/api/admin/reports", auth: "admin" },
+  { method: "POST", path: "/api/admin/announcements", auth: "admin" },
+  { method: "GET", path: "/api/admin/audit-log", auth: "admin" },
+];
+
 /* ------------------------------------------------------------------ */
 /* Router                                                              */
 /* ------------------------------------------------------------------ */
@@ -512,6 +613,264 @@ const routes: Route[] = [
       if (!admin) return errorResponse("Admin access required.", 403, request, env);
       const { page, limit } = parsePagination(url);
       // Production: select from audit_logs ordered by created_at DESC.
+      return okList([], page, limit, request, env);
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/docs$/,
+    handler: (request, env) => json({ ok: true, data: DOCS }, 200, request, env),
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/articles$/,
+    handler: (request, env, url) => {
+      const { page, limit } = parsePagination(url);
+      return okList(sampleArticles(), page, limit, request, env);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/articles$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const title = reqStr(body.value, "title", 200);
+      if (title === null) return errorResponse("title must be 1-200 characters.", 400, request, env);
+      const content = reqStr(body.value, "body", 50000);
+      if (content === null) return errorResponse("body must be 1-50000 characters.", 400, request, env);
+      const excerpt = optStr(body.value, "excerpt", 500);
+      if (excerpt === "__invalid__") return errorResponse("excerpt must be at most 500 characters.", 400, request, env);
+      // Production: insert into articles (author_id = user.id, slug from
+      // title, status 'draft' unless published) and return the created row.
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", authorId: user.id, title, excerpt: excerpt ?? content.slice(0, 140), body: content, status: "draft", views: 0, createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/events$/,
+    handler: (request, env, url) => {
+      const { page, limit } = parsePagination(url);
+      return okList(sampleEvents(), page, limit, request, env);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/events$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const title = reqStr(body.value, "title", 200);
+      if (title === null) return errorResponse("title must be 1-200 characters.", 400, request, env);
+      const startAt = reqIso(body.value, "startAt");
+      const endAt = reqIso(body.value, "endAt");
+      if (!startAt || !endAt) return errorResponse("startAt and endAt must be ISO date strings.", 400, request, env);
+      if (new Date(endAt).getTime() < new Date(startAt).getTime()) return errorResponse("endAt must not be before startAt.", 400, request, env);
+      const description = optStr(body.value, "description", 5000);
+      if (description === "__invalid__") return errorResponse("description must be at most 5000 characters.", 400, request, env);
+      // Production: insert into events (host_id = user.id) and return it.
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", hostId: user.id, title, description: description ?? "", startAt, endAt, rsvpIds: [user.id], createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/channels$/,
+    handler: (request, env, url) => {
+      const { page, limit } = parsePagination(url);
+      return okList(sampleChannels(), page, limit, request, env);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/channels$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const name = reqStr(body.value, "name", 100);
+      if (name === null) return errorResponse("name must be 1-100 characters.", 400, request, env);
+      const type = body.value.type;
+      if (type !== "public" && type !== "private") return errorResponse("type must be 'public' or 'private'.", 400, request, env);
+      const description = optStr(body.value, "description", 1000);
+      if (description === "__invalid__") return errorResponse("description must be at most 1000 characters.", 400, request, env);
+      // Production: insert into broadcast_channels (owner_id = user.id).
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", ownerId: user.id, name, description: description ?? "", type, subscribers: [user.id], createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/developer\/apps$/,
+    handler: (request, env, url) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const { page, limit } = parsePagination(url);
+      return okList(sampleDevApps(), page, limit, request, env);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/developer\/apps$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const name = reqStr(body.value, "name", 100);
+      if (name === null) return errorResponse("name must be 1-100 characters.", 400, request, env);
+      const redirectUris = body.value.redirectUris;
+      if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 10 || redirectUris.some((u) => typeof u !== "string" || !/^https:\/\//.test(u) || u.length > 500)) {
+        return errorResponse("redirectUris must be 1-10 https:// URLs.", 400, request, env);
+      }
+      const scopes = body.value.scopes;
+      const allowedScopes = ["read:profile", "read:posts", "write:posts", "read:messages", "write:messages", "read:events", "webhooks:manage"];
+      if (!Array.isArray(scopes) || scopes.length === 0 || scopes.some((s) => typeof s !== "string" || !allowedScopes.includes(s))) {
+        return errorResponse("scopes must be a non-empty list of known scopes.", 400, request, env);
+      }
+      // Production: insert into developer_apps (owner_id = user.id) with a
+      // generated client_id; the client secret is issued server-side and
+      // returned once only, never stored in plaintext.
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", ownerId: user.id, name, redirectUris, scopes, clientId: "msk_app_0000000000000000", status: "active", createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/developer\/apps\/[^/]+\/suspend$/,
+    handler: (request, env, url) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const appId = secondLastSegment(url.pathname);
+      if (!appId) return errorResponse("App id is required.", 400, request, env);
+      // Production: verify the app belongs to user.id, then set
+      // developer_apps.status = 'suspended' and revoke its tokens.
+      return json({ ok: true, data: { id: appId, status: "suspended" } }, 200, request, env);
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/tickets$/,
+    handler: (request, env, url) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const { page, limit } = parsePagination(url);
+      return okList(sampleTickets(), page, limit, request, env);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/tickets$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const subject = reqStr(body.value, "subject", 200);
+      if (subject === null) return errorResponse("subject must be 1-200 characters.", 400, request, env);
+      const text = reqStr(body.value, "body", 5000);
+      if (text === null) return errorResponse("body must be 1-5000 characters.", 400, request, env);
+      const category = optStr(body.value, "category", 50) ?? "general";
+      if (category === "__invalid__") return errorResponse("category must be at most 50 characters.", 400, request, env);
+      // Production: insert into support_tickets + ticket_messages.
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", userId: user.id, subject, category, status: "open", priority: "normal", createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/tickets\/[^/]+\/replies$/,
+    handler: async (request, env, url) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const ticketId = secondLastSegment(url.pathname);
+      if (!ticketId) return errorResponse("Ticket id is required.", 400, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const text = reqStr(body.value, "text", 5000);
+      if (text === null) return errorResponse("text must be 1-5000 characters.", 400, request, env);
+      // Production: verify the caller owns the ticket or is staff, then
+      // insert into ticket_messages and move an open ticket to in_progress.
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", ticketId, authorId: user.id, text, createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/media$/,
+    handler: (request, env, url) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const { page, limit } = parsePagination(url);
+      return okList(sampleMedia(), page, limit, request, env);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/media$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const name = reqStr(body.value, "name", 255);
+      if (name === null) return errorResponse("name must be 1-255 characters.", 400, request, env);
+      const kind = body.value.kind;
+      if (kind !== "image" && kind !== "video" && kind !== "audio" && kind !== "document" && kind !== "voice") {
+        return errorResponse("kind must be image, video, audio, document or voice.", 400, request, env);
+      }
+      const sizeBytes = body.value.sizeBytes;
+      if (typeof sizeBytes !== "number" || !Number.isFinite(sizeBytes) || sizeBytes < 0 || sizeBytes > 500 * 1024 * 1024) {
+        return errorResponse("sizeBytes must be a number between 0 and 500 MB.", 400, request, env);
+      }
+      // Metadata only — this stub records no file bytes and performs no
+      // real R2 upload. Production: the client uploads to a signed R2 URL
+      // first, then calls this route with the resulting r2_key; store only
+      // the key / public URL in media_files, never the bytes.
+      return json(
+        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", ownerId: user.id, name, kind, sizeBytes, r2Key: null, createdAt: new Date().toISOString() } },
+        201, request, env,
+      );
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/admin\/users$/,
+    handler: (request, env, url) => {
+      const admin = requireAdmin(request, env);
+      if (!admin) return errorResponse("Admin access required.", 403, request, env);
+      const { page, limit } = parsePagination(url);
+      // Production: select id, username, email, display_name, role, status,
+      // verified, created_at from users ordered by created_at DESC.
+      return okList([], page, limit, request, env);
+    },
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/admin\/reports$/,
+    handler: (request, env, url) => {
+      const admin = requireAdmin(request, env);
+      if (!admin) return errorResponse("Admin access required.", 403, request, env);
+      const { page, limit } = parsePagination(url);
+      // Production: select from reports ordered by created_at DESC.
       return okList([], page, limit, request, env);
     },
   },

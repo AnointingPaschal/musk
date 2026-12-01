@@ -4,7 +4,7 @@ import { daysAgo, hoursAgo, minutesAgo } from './utils'
 function user(partial: Partial<User> & Pick<User, 'id' | 'username' | 'displayName' | 'email'>): User {
   return {
     bio: '',
-    avatarColor: '#7857FF',
+    avatarColor: '#142B4A',
     verified: false,
     online: false,
     role: 'user',
@@ -12,7 +12,7 @@ function user(partial: Partial<User> & Pick<User, 'id' | 'username' | 'displayNa
     followers: [],
     following: [],
     blocked: [],
-    privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone' },
+    privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone', allowMentions: 'everyone', showActivity: true, discoverable: true },
     createdAt: daysAgo(120),
     lastSeen: minutesAgo(5),
     ...partial,
@@ -21,14 +21,14 @@ function user(partial: Partial<User> & Pick<User, 'id' | 'username' | 'displayNa
 
 export function buildSeed(): AppState {
   const users: User[] = [
-    user({ id: 'u-demo', username: 'alex', displayName: 'Alex Rivers', email: 'demo@musk.app', bio: 'Product designer · building things that connect people. Coffee first, then pixels.', avatarColor: '#7857FF', verified: true, online: true, followers: ['u-maya', 'u-ken', 'u-sara', 'u-leo'], following: ['u-maya', 'u-ken', 'u-sara', 'u-leo', 'u-nova'], lastSeen: minutesAgo(0) }),
+    user({ id: 'u-demo', username: 'alex', displayName: 'Alex Rivers', email: 'demo@musk.app', bio: 'Product designer · building things that connect people. Coffee first, then pixels.', avatarColor: '#142B4A', verified: true, online: true, followers: ['u-maya', 'u-ken', 'u-sara', 'u-leo'], following: ['u-maya', 'u-ken', 'u-sara', 'u-leo', 'u-nova'], lastSeen: minutesAgo(0) }),
     user({ id: 'u-admin', username: 'muskadmin', displayName: 'Musk Admin', email: 'admin@musk.app', bio: 'Platform administration.', avatarColor: '#0B1020', verified: true, online: true, role: 'admin', followers: [], following: [], lastSeen: minutesAgo(0) }),
-    user({ id: 'u-maya', username: 'maya', displayName: 'Maya Chen', email: 'maya@musk.app', bio: 'Photographer & storyteller. Chasing light around the world.', avatarColor: '#36D6E7', verified: true, online: true, followers: ['u-demo', 'u-ken', 'u-sara'], following: ['u-demo', 'u-ken'], lastSeen: minutesAgo(0) }),
+    user({ id: 'u-maya', username: 'maya', displayName: 'Maya Chen', email: 'maya@musk.app', bio: 'Photographer & storyteller. Chasing light around the world.', avatarColor: '#2864DC', verified: true, online: true, followers: ['u-demo', 'u-ken', 'u-sara'], following: ['u-demo', 'u-ken'], lastSeen: minutesAgo(0) }),
     user({ id: 'u-ken', username: 'ken', displayName: 'Ken Okafor', email: 'ken@musk.app', bio: 'Founder @ Northwind Studio. Talking design systems & startups.', avatarColor: '#F59E0B', verified: true, online: true, followers: ['u-demo', 'u-maya'], following: ['u-demo', 'u-maya', 'u-sara'], lastSeen: minutesAgo(2) }),
-    user({ id: 'u-sara', username: 'sara', displayName: 'Sara Lindqvist', email: 'sara@musk.app', bio: 'Engineer. Music. Long runs.', avatarColor: '#EC4899', verified: false, online: false, followers: ['u-demo', 'u-maya'], following: ['u-demo', 'u-leo'], lastSeen: hoursAgo(2) }),
+    user({ id: 'u-sara', username: 'sara', displayName: 'Sara Lindqvist', email: 'sara@musk.app', bio: 'Engineer. Music. Long runs.', avatarColor: '#64748B', privacy: { profilePublic: false, showOnline: true, allowMessages: 'followers', allowMentions: 'followers', showActivity: false, discoverable: false }, verified: false, online: false, followers: ['u-demo', 'u-maya'], following: ['u-demo', 'u-leo'], lastSeen: hoursAgo(2) }),
     user({ id: 'u-leo', username: 'leo', displayName: 'Leo Martins', email: 'leo@musk.app', bio: 'Indie musician · new single out now', avatarColor: '#22C55E', verified: true, online: true, followers: ['u-demo', 'u-sara'], following: ['u-demo'], lastSeen: minutesAgo(1) }),
-    user({ id: 'u-nova', username: 'nova', displayName: 'Nova Labs', email: 'hello@novalabs.example', bio: 'We build delightful tools for teams.', avatarColor: '#8B5CF6', verified: true, online: false, followers: ['u-demo'], following: [], lastSeen: hoursAgo(5) }),
-    user({ id: 'u-ana', username: 'ana', displayName: 'Ana Petrova', email: 'ana@musk.app', bio: 'AI researcher · language models & people.', avatarColor: '#0EA5E9', verified: false, online: true, followers: ['u-ken'], following: ['u-demo', 'u-maya'], lastSeen: minutesAgo(0) }),
+    user({ id: 'u-nova', username: 'nova', displayName: 'Nova Labs', email: 'hello@novalabs.example', bio: 'We build delightful tools for teams.', avatarColor: '#2864DC', verified: true, online: false, followers: ['u-demo'], following: [], lastSeen: hoursAgo(5) }),
+    user({ id: 'u-ana', username: 'ana', displayName: 'Ana Petrova', email: 'ana@musk.app', bio: 'AI researcher · language models & people.', avatarColor: '#0EA5E9', privacy: { profilePublic: false, showOnline: false, allowMessages: 'followers', allowMentions: 'followers', showActivity: true, discoverable: false }, verified: false, online: true, followers: ['u-ken'], following: ['u-demo', 'u-maya'], lastSeen: minutesAgo(0) }),
   ]
 
   return {
@@ -42,7 +42,7 @@ export function buildSeed(): AppState {
       { id: 'c-maya', type: 'dm', memberIds: ['u-demo', 'u-maya'], muted: false, archived: false, createdAt: daysAgo(90) },
       { id: 'c-ken', type: 'dm', memberIds: ['u-demo', 'u-ken'], muted: false, archived: false, createdAt: daysAgo(60) },
       { id: 'c-sara', type: 'dm', memberIds: ['u-demo', 'u-sara'], muted: false, archived: false, createdAt: daysAgo(30) },
-      { id: 'c-design', type: 'group', name: 'Design Systems Guild', memberIds: ['u-demo', 'u-maya', 'u-ken', 'u-sara'], avatarColor: '#7857FF', muted: false, archived: false, createdAt: daysAgo(45) },
+      { id: 'c-design', type: 'group', name: 'Design Systems Guild', memberIds: ['u-demo', 'u-maya', 'u-ken', 'u-sara'], avatarColor: '#142B4A', muted: false, archived: false, createdAt: daysAgo(45) },
       { id: 'c-leo', type: 'dm', memberIds: ['u-demo', 'u-leo'], muted: false, archived: false, createdAt: daysAgo(12) },
     ],
     messages: [
@@ -69,22 +69,24 @@ export function buildSeed(): AppState {
     ],
     communities: [
       {
-        id: 'com-design', name: 'Design Systems Guild', description: 'A community for people building design systems, tokens and component libraries.', category: 'Design', color: '#7857FF',
+        id: 'com-design', name: 'Design Systems Guild', description: 'A community for people building design systems, tokens and component libraries.', category: 'Design', color: '#142B4A',
         members: [{ userId: 'u-demo', role: 'owner' }, { userId: 'u-maya', role: 'admin' }, { userId: 'u-ken', role: 'member' }, { userId: 'u-sara', role: 'member' }],
         channels: [
           { id: 'ch-general', communityId: 'com-design', name: 'general', description: 'Open discussion', type: 'text' },
           { id: 'ch-showcase', communityId: 'com-design', name: 'showcase', description: 'Show what you shipped', type: 'text' },
           { id: 'ch-news', communityId: 'com-design', name: 'announcements', description: 'Official updates', type: 'announcement' },
         ],
+        slug: 'design-systems-guild', isPrivate: false, rules: ['Be kind and specific in feedback.', 'No spam or misleading links.', 'Credit other people\u2019s work.'], joinQuestions: ['What do you hope to learn or share here?'], bannedIds: [], mutedIds: [],
         createdAt: daysAgo(200),
       },
       {
-        id: 'com-photo', name: 'Light Chasers', description: 'Photography community — weekly prompts, honest critique, no gear snobbery.', category: 'Photography', color: '#36D6E7',
+        id: 'com-photo', name: 'Light Chasers', description: 'Photography community — weekly prompts, honest critique, no gear snobbery.', category: 'Photography', color: '#2864DC',
         members: [{ userId: 'u-maya', role: 'owner' }, { userId: 'u-demo', role: 'member' }, { userId: 'u-leo', role: 'member' }],
         channels: [
           { id: 'ch-prompt', communityId: 'com-photo', name: 'weekly-prompt', description: 'This week: golden hour', type: 'text' },
           { id: 'ch-critique', communityId: 'com-photo', name: 'critique', description: 'Kind, specific feedback', type: 'text' },
         ],
+        slug: 'light-chasers', isPrivate: false, rules: ['Be kind and specific in feedback.', 'No spam or misleading links.', 'Credit other people\u2019s work.'], joinQuestions: ['What do you hope to learn or share here?'], bannedIds: [], mutedIds: [],
         createdAt: daysAgo(150),
       },
       {
@@ -94,6 +96,7 @@ export function buildSeed(): AppState {
           { id: 'ch-ship', communityId: 'com-builders', name: 'ship-it', description: 'What did you ship this week?', type: 'text' },
           { id: 'ch-ask', communityId: 'com-builders', name: 'ask-builders', description: 'Questions & help', type: 'text' },
         ],
+        slug: 'indie-builders', isPrivate: false, rules: ['Be kind and specific in feedback.', 'No spam or misleading links.', 'Credit other people\u2019s work.'], joinQuestions: ['What do you hope to learn or share here?'], bannedIds: [], mutedIds: [],
         createdAt: daysAgo(90),
       },
     ],
@@ -108,8 +111,8 @@ export function buildSeed(): AppState {
       { id: 'mo3', authorId: 'u-demo', kind: 'text', text: 'Shipping something new this week. Stay tuned.', audience: 'everyone', createdAt: hoursAgo(10), expiresAt: daysAgo(-1) },
     ],
     teams: [
-      { id: 't1', name: 'Northwind Studio', description: 'Core product team', color: '#7857FF', memberIds: ['u-demo', 'u-maya', 'u-ken', 'u-sara'] },
-      { id: 't2', name: 'Launch Crew', description: 'MUSK launch planning', color: '#36D6E7', memberIds: ['u-demo', 'u-ken', 'u-ana'] },
+      { id: 't1', name: 'Northwind Studio', description: 'Core product team', color: '#142B4A', memberIds: ['u-demo', 'u-maya', 'u-ken', 'u-sara'] },
+      { id: 't2', name: 'Launch Crew', description: 'MUSK launch planning', color: '#2864DC', memberIds: ['u-demo', 'u-ken', 'u-ana'] },
     ],
     projects: [
       {
@@ -121,7 +124,7 @@ export function buildSeed(): AppState {
           { id: 'tk4', title: 'Write launch copy', status: 'todo', assigneeId: 'u-ken' },
           { id: 'tk5', title: 'Accessibility pass', status: 'todo' },
         ],
-        notes: 'Keep the navy + violet system. No stock photos — use real product shots.',
+        notes: 'Keep the navy + royal system. No stock photos — use real product shots.',
       },
       {
         id: 'pr2', teamId: 't2', name: 'Launch Week', description: 'Checklist for the public launch.',
@@ -142,12 +145,12 @@ export function buildSeed(): AppState {
       {
         id: 'b1', ownerId: 'u-ken', name: 'Northwind Studio', category: 'Design Agency', description: 'Brand & product design studio for ambitious teams.', verified: true, verificationStatus: 'verified',
         teamMemberIds: ['u-ken', 'u-demo'],
-        announcements: [{ id: 'ba1', title: 'Now booking Q1 projects', body: 'We have two slots open for brand + product engagements starting in January.', createdAt: daysAgo(3) }],
+        announcements: [{ id: 'ba1', title: 'Now booking Q1 projects', body: 'We have two slots open for brand + product engagements starting in January.', createdAt: daysAgo(3) }], website: 'https://northwind.example', location: 'Lagos, NG', hours: 'Mon–Fri, 9:00–17:00', catalogue: [{ id: 'cat1', name: 'Brand starter package', price: 1200, description: 'Logo, colour system and type scale for a new brand.' }, { id: 'cat2', name: 'Product design sprint', price: 3500, description: 'Two-week sprint: flows, UI and a clickable prototype.' }], labels: ['design', 'branding'],
       },
       {
         id: 'b2', ownerId: 'u-nova', name: 'Nova Labs', category: 'Software', description: 'Delightful tools for teams.', verified: false, verificationStatus: 'pending',
         teamMemberIds: ['u-nova'],
-        announcements: [],
+        announcements: [], website: 'https://novalabs.example', location: 'Remote', hours: 'Mon–Fri, 10:00–18:00', catalogue: [{ id: 'cat3', name: 'Nova Boards', price: 12, description: 'Shared boards, files and tasks for teams up to 10.' }], labels: ['software', 'teams'],
       },
     ],
     notifications: [
@@ -178,16 +181,16 @@ export function buildSeed(): AppState {
     ],
     plans: [
       { id: 'plan-free', name: 'Free', priceMonthly: 0, features: ['Messaging & feed', 'Join communities', '1 workspace'] },
-      { id: 'plan-plus', name: 'Plus', priceMonthly: 9, features: ['Everything in Free', 'AI assistant', 'Unlimited workspaces', 'Priority support'] },
-      { id: 'plan-pro', name: 'Pro', priceMonthly: 19, features: ['Everything in Plus', 'Business tools', 'Live rooms hosting', 'Advanced analytics'] },
+      { id: 'plan-pro', name: 'Pro', priceMonthly: 9, features: ['Everything in Free', 'AI assistant', 'Unlimited workspaces', 'Priority support'] },
+      { id: 'plan-business', name: 'Business', priceMonthly: 19, features: ['Everything in Pro', 'Business tools', 'Live rooms hosting', 'Advanced analytics'] },
     ],
     subscribers: [
-      { id: 'sub1', userId: 'u-maya', planId: 'plan-plus', since: daysAgo(40), active: true },
-      { id: 'sub2', userId: 'u-ken', planId: 'plan-pro', since: daysAgo(25), active: true },
-      { id: 'sub3', userId: 'u-leo', planId: 'plan-plus', since: daysAgo(10), active: true },
+      { id: 'sub1', userId: 'u-maya', planId: 'plan-pro', since: daysAgo(40), active: true },
+      { id: 'sub2', userId: 'u-ken', planId: 'plan-business', since: daysAgo(25), active: true },
+      { id: 'sub3', userId: 'u-leo', planId: 'plan-pro', since: daysAgo(10), active: true },
       { id: 'sub4', userId: 'u-sara', planId: 'plan-free', since: daysAgo(60), active: true },
     ],
-    featureFlags: { liveRooms: true, moments: true, aiAssistant: true, business: true, workspace: true, calls: true, polls: true },
+    featureFlags: { liveRooms: true, moments: true, aiAssistant: true, business: true, workspace: true, calls: true, polls: true, articles: true, events: true, channels: true, developer: true, bots: true, media: true, lists: true, bookmarks: true },
     ai: {
       defaultModel: 'anthropic/claude-3.5-sonnet',
       models: ['anthropic/claude-3.5-sonnet', 'openai/gpt-4o', 'google/gemini-1.5-pro', 'meta-llama/llama-3.1-70b-instruct'],
@@ -195,13 +198,81 @@ export function buildSeed(): AppState {
       temperature: 0.7,
     },
     settings: {
-      theme: 'dark',
-      accent: 'violet',
+      theme: 'light',
+      accent: 'navy',
       notifications: { likes: true, follows: true, messages: true, mentions: true, announcements: true, live: true },
       twoFactor: false,
     },
     verificationRequests: [
       { id: 'vr1', userId: 'u-nova', kind: 'business', status: 'pending', createdAt: daysAgo(2) },
     ],
+    articles: [
+      { id: 'art1', authorId: 'u-ken', title: 'Ship the boring tokens first', slug: 'ship-the-boring-tokens-first', excerpt: 'Design systems succeed when teams actually use them — start with the unglamorous foundations.', body: 'The best design system is the one your team actually uses. Ship the boring tokens, document the weird edge cases, and iterate in public. A system nobody adopts is just a Figma file with ambitions. Start small, name things clearly, and let usage — not perfection — decide what grows next.', tags: ['design systems', 'tokens', 'process'], status: 'published', views: 342, likes: ['u-demo', 'u-maya', 'u-sara'], createdAt: daysAgo(5) },
+      { id: 'art2', authorId: 'u-maya', title: 'Chasing light: a Lisbon field guide', slug: 'chasing-light-lisbon-field-guide', excerpt: 'Golden hour on the 28 tram, and how to plan a shoot around a city that never sits still.', body: 'Lisbon rewards photographers who plan around the light, not the landmarks. The 28 tram catches the late sun as it climbs through Alfama, and the tiled facades bounce it back in warm, unexpected ways. Arrive an hour before sunset, walk the route once without the camera, then shoot the second pass with intent.', tags: ['photography', 'Lisbon', 'light'], status: 'published', views: 518, likes: ['u-demo', 'u-leo'], createdAt: daysAgo(3) },
+      { id: 'art3', authorId: 'u-ana', title: 'Small models, long chats: what actually works', slug: 'small-models-long-chats', excerpt: 'Giving a small language model the whole thread beats giving it the last message — every time.', body: 'Small language models summarise long group chats surprisingly well, as long as you give them the thread, not just the last message. Context is the whole game: who said what, when, and what was already decided. Trim the noise, keep the decisions, and the summary writes itself.', tags: ['AI', 'language models', 'research'], status: 'published', views: 207, likes: ['u-ken'], createdAt: daysAgo(1) },
+    ],
+    events: [
+      { id: 'ev1', title: 'Design critique — portfolio reviews', description: 'Bring one project and get kind, specific feedback from the Guild.', hostId: 'u-maya', communityId: 'com-design', startAt: daysAgo(-2), endAt: daysAgo(-2), timezone: 'Africa/Lagos', location: 'Online — MUSK live room', online: true, rsvpIds: ['u-demo', 'u-ken', 'u-sara'], createdAt: daysAgo(6) },
+      { id: 'ev2', title: 'Indie Builders demo night', description: 'Five builders, five minutes each. Show what you shipped this week — numbers welcome.', hostId: 'u-ken', communityId: 'com-builders', startAt: daysAgo(-3), endAt: daysAgo(-3), timezone: 'Africa/Lagos', location: 'Online — MUSK live room', online: true, rsvpIds: ['u-demo', 'u-ana'], createdAt: daysAgo(4) },
+      { id: 'ev3', title: 'Golden hour photo walk — Lagos', description: 'A slow evening walk along the waterfront, shooting the last light together.', hostId: 'u-maya', communityId: 'com-photo', startAt: daysAgo(-5), endAt: daysAgo(-5), timezone: 'Africa/Lagos', location: 'Lekki waterfront, Lagos', online: false, rsvpIds: ['u-demo', 'u-leo'], createdAt: daysAgo(7) },
+    ],
+    broadcastChannels: [
+      { id: 'bc1', name: 'MUSK Updates', description: 'Official product news and launch notes from the MUSK team.', ownerId: 'u-admin', subscribers: ['u-demo', 'u-maya', 'u-ken', 'u-sara'], type: 'public', posts: [{ id: 'bp1', authorId: 'u-admin', text: 'Welcome to MUSK — everything connects here. Explore chats, communities and live rooms.', createdAt: daysAgo(1) }, { id: 'bp2', authorId: 'u-admin', text: 'New this week: articles, events and broadcast channels are live for everyone.', createdAt: hoursAgo(5) }], createdAt: daysAgo(10) },
+      { id: 'bc2', name: 'Design Systems Guild — announcements', description: 'Announcements only, from the Guild moderators.', ownerId: 'u-demo', subscribers: ['u-demo', 'u-maya', 'u-ken'], type: 'public', posts: [{ id: 'bp3', authorId: 'u-demo', text: 'This week’s prompt: audit one flow in your product and share the messiest finding.', createdAt: daysAgo(2) }], createdAt: daysAgo(8) },
+    ],
+    lists: [
+      { id: 'list1', ownerId: 'u-demo', name: 'Design people', description: 'Designers and design thinkers I learn from.', memberIds: ['u-maya', 'u-ken'], public: true, createdAt: daysAgo(20) },
+      { id: 'list2', ownerId: 'u-demo', name: 'Close friends', description: 'People I want to hear from first.', memberIds: ['u-maya', 'u-sara', 'u-leo'], public: false, createdAt: daysAgo(15) },
+    ],
+    collections: [
+      { id: 'col1', ownerId: 'u-demo', name: 'Read later', postIds: ['p1', 'p2'], articleIds: ['art1', 'art2'], createdAt: daysAgo(4) },
+    ],
+    devApps: [
+      { id: 'app1', ownerId: 'u-demo', name: 'Nova Boards sync', description: 'Syncs Nova Boards tasks into a MUSK workspace.', redirectUris: ['https://novalabs.example/auth/callback'], scopes: ['read:posts', 'read:profile'], clientId: 'msk_app_9f2c41ab', status: 'active', createdAt: daysAgo(12) },
+    ],
+    webhooks: [
+      { id: 'wh1', appId: 'app1', url: 'https://novalabs.example/webhooks/musk', events: ['post.created', 'message.created'], active: true, deliveries: [{ id: 'wd1', event: 'post.created', status: 'delivered', createdAt: hoursAgo(6) }, { id: 'wd2', event: 'message.created', status: 'delivered', createdAt: hoursAgo(3) }] },
+    ],
+    bots: [
+      { id: 'bot-welcome', name: 'Welcome Bot', description: 'Automated bot — greets new members and points them to the community rules.', avatarColor: '#142B4A', commands: ['/welcome', '/rules', '/help'], installedCommunityIds: ['com-design', 'com-photo'], active: true, createdAt: daysAgo(30) },
+      { id: 'bot-faq', name: 'FAQ Bot', description: 'Automated bot — answers common questions about MUSK, plans and verification.', avatarColor: '#2864DC', commands: ['/faq', '/plans', '/verify', '/help'], installedCommunityIds: ['com-design', 'com-builders'], active: true, createdAt: daysAgo(30) },
+    ],
+    media: [
+      { id: 'med1', ownerId: 'u-maya', name: 'lisbon-golden-hour.jpg', kind: 'image', sizeBytes: 1843200, createdAt: daysAgo(3) },
+      { id: 'med2', ownerId: 'u-leo', name: 'midnight-static-teaser.mp3', kind: 'audio', sizeBytes: 5242880, createdAt: daysAgo(2) },
+      { id: 'med3', ownerId: 'u-demo', name: 'brand-tokens-v3.fig', kind: 'document', sizeBytes: 2516582, createdAt: daysAgo(1) },
+      { id: 'med4', ownerId: 'u-ken', name: 'onboarding-walkthrough.mp4', kind: 'video', sizeBytes: 48234496, createdAt: daysAgo(1) },
+      { id: 'med5', ownerId: 'u-sara', name: 'morning-run-voice-note.m4a', kind: 'voice', sizeBytes: 412000, createdAt: hoursAgo(8) },
+      { id: 'med6', ownerId: 'u-ana', name: 'research-summary.pdf', kind: 'document', sizeBytes: 312000, createdAt: hoursAgo(4) },
+    ],
+    tickets: [
+      { id: 'tk-sup1', userId: 'u-sara', subject: 'Cannot upload a profile photo', category: 'account', status: 'open', priority: 'normal', messages: [{ id: 'tkm1', authorId: 'u-sara', text: 'Every upload fails after a few seconds, even for small images.', createdAt: hoursAgo(6) }, { id: 'tkm2', authorId: 'u-admin', text: 'Thanks for reporting this — we are looking into the upload service now.', createdAt: hoursAgo(5) }], createdAt: hoursAgo(6) },
+      { id: 'tk-sup2', userId: 'u-leo', subject: 'Billing question about my Plus plan', category: 'billing', status: 'resolved', priority: 'low', messages: [{ id: 'tkm3', authorId: 'u-leo', text: 'I was charged twice for Plus this month — could you check?', createdAt: daysAgo(3) }, { id: 'tkm4', authorId: 'u-admin', text: 'Confirmed — the duplicate charge has been refunded in full.', createdAt: daysAgo(2) }], createdAt: daysAgo(3) },
+    ],
+    invoices: [
+      { id: 'inv1', userId: 'u-maya', planId: 'plan-pro', amount: 9, status: 'paid', createdAt: daysAgo(40) },
+      { id: 'inv2', userId: 'u-ken', planId: 'plan-business', amount: 19, status: 'paid', createdAt: daysAgo(25) },
+      { id: 'inv3', userId: 'u-leo', planId: 'plan-pro', amount: 9, status: 'refunded', createdAt: daysAgo(2) },
+    ],
+    followRequests: [
+      { id: 'fr1', fromId: 'u-demo', toId: 'u-sara', status: 'pending' },
+      { id: 'fr2', fromId: 'u-ken', toId: 'u-ana', status: 'pending' },
+    ],
+    drafts: [
+      { id: 'd1', text: 'Draft: notes for the Lisbon field guide follow-up — best spots for blue hour, not just golden hour.', createdAt: hoursAgo(2) },
+      { id: 'd2', text: 'Draft: design systems talk outline — tokens, naming, and the boring parts that actually matter.', createdAt: daysAgo(1) },
+    ],
+    pinnedPostIds: ['p1'],
+    savedSearches: ['design systems', 'Lisbon photography'],
+    recentSearches: ['design systems', 'Maya Chen', 'Indie Builders'],
+    myPlanId: 'plan-pro',
+    contactMessages: [
+      { id: 'cm1', name: 'Adaeze O.', email: 'adaeze@example.com', subject: 'Partnership enquiry', body: 'Hello — we would love to talk about a community partnership with MUSK.', createdAt: daysAgo(2) },
+    ],
+    textSize: 'normal',
+    language: 'en',
+    timezone: 'Africa/Lagos',
+    quietHours: { enabled: false, start: '22:00', end: '07:00' },
+    mutedCategories: [],
   }
 }

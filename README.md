@@ -4,8 +4,11 @@ MUSK is a premium communication + social app: messaging, a social feed,
 communities, live audio/video rooms, moments, a team workspace, business
 pages, calls, and an admin portal — in one product.
 
-Branding: navy `#0B1020`, violet `#7857FF`, cyan `#36D6E7`. Dark theme by
-default, with a light theme option. The logo lives at `public/logo.svg`.
+Branding: white dominant, Navy `#142B4A`, Deep Navy `#0B1729`, Royal Blue
+`#2864DC`, Light Blue `#EAF2FF`, Soft Grey `#F3F5F8`, Border `#E3E8EF`, Text
+Grey `#64748B`, Success `#16865B`. Inter only. Light theme by default, with a
+deep-navy dark theme. No violet, cyan, gradients or glass in the admin portal
+or Developer Centre. The logo lives at `public/logo.svg`.
 
 Live site: https://musk-6gh.pages.dev/ — Cloudflare Pages, GitHub-connected
 (`AnointingPaschal/musk`, `main` branch, `npm run build` → `dist`).
@@ -30,7 +33,7 @@ musk/
 ├── package.json              # Frontend scripts and dependencies
 ├── index.html                # App entry
 ├── vite.config.ts            # Vite config
-├── tailwind.config.js        # Tailwind config (navy / violet / cyan)
+├── tailwind.config.js        # Tailwind config (navy / royal / mist)
 ├── wrangler.toml             # Worker config (musk-api, R2 binding, vars)
 ├── .env.example              # Environment variable template (no real secrets)
 ├── public/
@@ -117,10 +120,43 @@ Likes, follows, messages, mentions, announcements, and live-room alerts,
 with per-user notification preferences.
 
 ### Admin
-User management (suspend / activate / verify / change role), report
-resolution, verification decisions, announcements and broadcasts, audit
-log, API keys, feature flags, and AI configuration. See
-[Admin provisioning](#admin-provisioning) below.
+White/navy admin portal at `/admin` (role-gated: admin / moderator /
+support in `RequireAdmin`, plus role-based visibility inside — Super Admin
+sees everything; Moderator sees Overview / Content / Communities / Audit;
+Support sees Overview / Users / Tickets; Billing, AI, Integrations,
+Settings and Roles are Super Admin only). Sub-routes: `/admin/users`,
+`/admin/content`, `/admin/communities`, `/admin/businesses`,
+`/admin/tickets`, `/admin/billing`, `/admin/ai`, `/admin/integrations`,
+`/admin/analytics`, `/admin/settings`, `/admin/roles`, `/admin/audit-logs`
+(legacy `/admin/moderation`, `/admin/reports`, `/admin/subscriptions`,
+`/admin/api-keys`, `/admin/features`, `/admin/notifications`,
+`/admin/health`, `/admin/setup` still resolve). Every sub-page uses live
+store data only — no fake analytics; numbers are labelled as live store
+data and zero states are honest. Overview has date filters, period-over-period
+comparisons, SVG charts from real counts and CSV export. Users covers
+search/filter, suspend/reinstate, verification decisions and per-user audit
+history. Content covers posts, articles, media, events, broadcast channels
+and appeals. Billing covers plan pricing, entitlements, invoices, refunds
+(recorded as a refund invoice — invoices have no update method), failed
+payments and local discount codes; no card details anywhere. AI covers
+OpenRouter config, usage/cost estimates (labelled estimates — no token
+counter exists in the store) and local quota drafts; secrets are never
+shown. Settings covers theme, feature flags (which gate the user app via
+Layout), announcements, broadcasts and local drafts for platform name,
+maintenance mode, registration, email, file limits and terms/privacy
+versions — each draft is labelled, with the full gap list on the page.
+Roles & permissions documents all eight roles and custom roles (local
+only). Integrations covers API keys (shown once), developer apps and
+webhooks. Audit logs list every `adminAction` with filter/search and CSV
+export. See [Admin provisioning](#admin-provisioning) below.
+
+### Developer Centre
+`/developer` (gated by the `developer` feature flag): developer
+registration, app registration (client ID, redirect URIs, scopes), OAuth
+info, a real API-docs table that mirrors `worker/src/index.ts` (also at
+`GET /api/docs`), API keys and scoped tokens (shown once), webhooks with
+delivery logs, usage analytics from store counts, rate limits (100
+req/min per IP) and a sandbox note. No secrets are exposed in browser code.
 
 ### AI
 An in-app assistant, post summaries, translation, and rewriting. In the
@@ -143,6 +179,9 @@ psql "$DATABASE_URL" -f db/schema.sql
 # …or apply the versioned migration instead (identical content).
 # Do not apply both to the same database for the initial load.
 psql "$DATABASE_URL" -f db/migrations/001_initial.sql
+
+# Then apply the spec-features migration (also reflected in schema.sql):
+psql "$DATABASE_URL" -f db/migrations/002_spec.sql
 ```
 
 The schema covers: `users`, `sessions`, `conversations`,
@@ -160,17 +199,27 @@ The schema covers: `users`, `sessions`, `conversations`,
 It includes `updated_at` triggers, indexes on every foreign key plus
 `created_at DESC`, a `(user_id, read)` index for notifications, a
 `(conversation_id, created_at)` index for messages, and a GIN full-text
-index on posts. Row Level Security is documented as commented SQL in
+index on posts. Migration `002_spec.sql` adds `articles`,
+`article_likes`, `events`, `event_rsvps`, `broadcast_channels`,
+`broadcast_channel_subscribers`, `broadcast_posts`, `account_lists`,
+`account_list_members`, `bookmark_collections`,
+`bookmark_collection_posts`, `bookmark_collection_articles`,
+`developer_apps`, `api_scopes`, `webhooks`, `webhook_deliveries`, `bots`,
+`bot_installations`, `media_files`, `support_tickets`, `ticket_messages`,
+`invoices`, `cases` and `appeals`, plus the eight newer feature flags
+(`articles`, `events`, `channels`, `developer`, `bots`, `media`, `lists`,
+`bookmarks`). Row Level Security is documented as commented SQL in
 `db/schema.sql`: RLS is **not** enabled by default because the Worker
 connects with a single service role and enforces authorisation in
 application code. If Postgres is ever exposed directly to clients, enable
 RLS and add the example policies from the schema comments first.
 
 Seed data applied by the schema: the three plans (Free $0, Plus $9,
-Pro $19), the default feature flags (`liveRooms`, `moments`,
-`aiAssistant`, `business`, `workspace`, `calls`, `polls`), and a single
-`ai_config` row (default model `anthropic/claude-3.5-sonnet`, AI disabled
-by default).
+Pro $19), all fifteen default feature flags (`liveRooms`, `moments`,
+`aiAssistant`, `business`, `workspace`, `calls`, `polls`, `articles`,
+`events`, `channels`, `developer`, `bots`, `media`, `lists`,
+`bookmarks`), the seven API scopes, and a single `ai_config` row
+(default model `anthropic/claude-3.5-sonnet`, AI disabled by default).
 
 ### Migrations
 
@@ -186,13 +235,21 @@ CORS with preflight, JSON body parsing, a `{ ok: false, error }` error
 envelope, in-memory per-IP rate limiting (100 req/min, `429` with
 `Retry-After`), request logging, and Bearer-token auth parsing.
 
-Routes: `GET /health`, `GET /api/feed`, `GET /api/conversations`,
-`POST /api/messages`, `GET /api/posts`, `POST /api/posts`,
-`GET /api/communities`, `POST /api/communities`, `GET /api/live`,
-`GET /api/notifications`, `GET /api/admin/overview`,
-`POST /api/admin/announcements`, `GET /api/admin/audit-log`. Unknown
-routes return `404` JSON. List endpoints accept `?page&limit` (max
-`limit` 100) and return `{ ok: true, data, page, limit }`.
+Routes: `GET /health`, `GET /api/docs`, `GET /api/feed`,
+`GET /api/conversations`, `POST /api/messages`, `GET /api/posts`,
+`POST /api/posts`, `GET /api/communities`, `POST /api/communities`,
+`GET /api/live`, `GET /api/notifications`, `GET /api/articles`,
+`POST /api/articles`, `GET /api/events`, `POST /api/events`,
+`GET /api/channels`, `POST /api/channels`, `GET /api/developer/apps`,
+`POST /api/developer/apps`, `POST /api/developer/apps/:id/suspend`,
+`GET /api/tickets`, `POST /api/tickets`, `POST /api/tickets/:id/replies`,
+`GET /api/media`, `POST /api/media` (metadata only — no real R2 upload in
+the Worker stub), `GET /api/admin/overview`, `GET /api/admin/users`,
+`GET /api/admin/reports`, `POST /api/admin/announcements`,
+`GET /api/admin/audit-log`. Unknown routes return `404` JSON. List
+endpoints accept `?page&limit` (max `limit` 100) and return
+`{ ok: true, data, page, limit }`. All writes are validated (lengths,
+ISO dates, https redirect URIs, known scopes, media kind/size).
 
 ```bash
 # From the repo root. Requires Wrangler (npx wrangler) and a Cloudflare login.

@@ -28,10 +28,29 @@ Business: `createBusiness(name, category, description): id`, `updateBusiness(id,
 Notifications: `markAllNotificationsRead()`, `markNotificationRead(id)`, `setNotifPref(key, value)`.
 Calls: `addCall(peerId, kind, direction, durationSec, missed)`.
 Settings: `setTheme('dark'|'light')`, `setAccent(...)`, `setTwoFactor(v)`, `revokeSession(id)`, `deleteAccount()`.
-Admin: `suspendUser(id)`, `activateUser(id)`, `verifyUser(id)`, `setUserRole(id, role)`, `resolveReport(id, 'resolved'|'dismissed')`,
+Admin: `adminAction(action, detail)` (writes to `state.auditLog`), `suspendUser(id)`, `activateUser(id)`, `verifyUser(id)`,
+`setUserRole(id, role)`, `setAdminRole(id, role)`, `resolveReport(id, 'resolved'|'dismissed')`,
 `removePost(id)`, `decideVerification(requestId, approved)`, `publishAnnouncement(title, body)`,
 `generateApiKey(name): string` (plaintext returned ONCE — show it, never persist), `revokeApiKey(id)`,
-`setFeatureFlag(key, value)`, `setAiSettings(patch)`, `sendBroadcast(title, body)`, `resetDemoData()`.
+`setFeatureFlag(key, value)`, `setAiSettings(patch)`, `sendBroadcast(title, body)`, `adminSetPlanPrice(planId, price)`,
+`addInvoice(userId, planId, amount, status): id`, `selectPlan(planId)`, `resetDemoData()`.
+Articles: `createArticle(title, body, opts?)`, `updateArticle(id, patch)`, `publishArticle(id)`, `deleteArticle(id)`, `likeArticle(id)`.
+Events: `createEvent(title, startAt, endAt, opts?)`, `rsvpEvent(id)`, `cancelRsvpEvent(id)`, `deleteEvent(id)`.
+Broadcast: `createBroadcastChannel(name, description, type)`, `subscribeBroadcast(id)`, `postBroadcast(id, text)`, `deleteBroadcast(id)`.
+Lists/collections: `createList(name, description, isPublic)`, `addUserToList` / `removeUserFromList` / `deleteList(id)`,
+`createCollection(name)`, `savePostToCollection` / `saveArticleToCollection` / `deleteCollection(id)`.
+Developer: `registerDevApp(name, description, redirectUris, scopes): {id, clientId}`, `suspendDevApp(id)`,
+`createWebhook(appId, url, events): id`, `toggleWebhook(id)`, `deleteWebhook(id)`, `installBot(botId, communityId)`, `removeBot(botId, communityId)`.
+Media: `addMediaFile(name, kind, sizeBytes): id`, `deleteMediaFile(id)`.
+Support: `createTicket(subject, category, body): id`, `replyTicket(id, text)` (staff reply moves an open ticket to in_progress),
+`setTicketStatus(id, status)`.
+State also holds: `articles`, `events`, `broadcastChannels`, `lists`, `collections`, `devApps`, `webhooks`, `bots`, `media`,
+`tickets`, `invoices`, `verificationRequests`, `featureFlags`, `ai`, `settings`.
+GAPS (no store method/field — do not invent one; label the UI honestly): community suspend, user restrict short of
+suspend, ticket priority change, invoice update (record refunds as a new `refunded` invoice via `addInvoice`), discount
+codes, per-feature AI models / enforced AI quotas / fallback model, platform name/logo/tagline, maintenance mode,
+registration on/off, email config, file limits, terms/privacy versions, custom-role login (store roles are only
+`user | admin | moderator | support`), report targetType `business` (store type is `post | user | community`).
 AI key (memory only): `aiKey`, `setAiKey(k)`.
 
 ## Helpers
@@ -40,12 +59,24 @@ AI key (memory only): `aiKey`, `setAiKey(k)`.
 - `src/lib/ai.ts`: `localSummary(text)`, `localTranslate(text,'es'|'fr'|'de')`, `localRewrite(text,'improve'|'shorten'|'expand')`,
   `localAssistantReply(input, context[])`, `callOpenRouter(apiKey, model, messages)` (throws on failure).
 - `src/components/ui.tsx`: `Logo`, `Avatar({user,size,showOnline})`, `VerifiedBadge`, `Btn(variant: primary|secondary|ghost|danger|outline)`,
-  `Card`, `Input`, `Textarea`, `Label`, `Badge(tone)`, `Toggle`, `Modal({open,onClose,title,wide})`, `Spinner`, `Skeleton`,
+  `Card`, `Input`, `Textarea`, `Label`, `Badge(tone: violet|cyan|green|amber|rose|slate)`, `Toggle`, `Modal({open,onClose,title,wide})`, `Spinner`, `Skeleton`,
   `EmptyState({icon,title,body,action})`, `PageHeader({title,subtitle,action})`, `Stat({label,value,sub})`.
 - Types in `src/lib/types.ts`. Colours: navy #0B1020, violet #7857FF, cyan #36D6E7. Dark default. Use `dark:` classes.
 - Demo credentials (show ONLY on login screen, labelled demo): demo@musk.app / Demo1234! and admin@musk.app / Admin1234!
 - NEVER mention infrastructure, backend, admin activity, or how the system works in USER-facing copy.
-- Feature flags in `state.featureFlags`: liveRooms, moments, aiAssistant, business, workspace, calls, polls.
-  If a flag is off, the page shows an EmptyState saying the feature is currently unavailable.
+- Feature flags in `state.featureFlags` (15): liveRooms, moments, aiAssistant, business, workspace, calls, polls,
+  articles, events, channels, developer, bots, media, lists, bookmarks. Labels for all 15 live in
+  `FLAG_LABELS` in `src/pages/Admin.tsx`. If a flag is off, the page shows an EmptyState saying the feature is
+  currently unavailable. Admin flag toggles gate the user app (Layout checks them).
+- Admin portal: `src/pages/Admin.tsx` — white/navy design, nested `<Routes>` under `/admin/*`, role-based visibility
+  (admin = Super Admin sees all; moderator: Overview/Content/Communities/Audit; support: Overview/Users/Tickets).
+  Developer Centre: `src/pages/Developer.tsx` — route `/developer`, gated by the `developer` flag; its
+  `WORKER_ENDPOINTS` table must stay in sync with `worker/src/index.ts` (also served at `GET /api/docs`).
+- Worker routes (validated, paginated, rate-limited 100 req/min/IP): see README route list and `GET /api/docs`.
+  `POST /api/media` records metadata only — no real R2 upload in the Worker stub.
+- Colours: white dominant, Navy #142B4A, Deep Navy #0B1729, Royal Blue #2864DC, Light Blue #EAF2FF, Soft Grey #F3F5F8,
+  Border #E3E8EF, Text Grey #64748B, Success #16865B. Inter only. Light default; dark = deep navy. No violet/cyan/
+  gradient/glass in Admin or Developer pages (shared `Badge` tone names `violet`/`cyan` are legacy aliases that map
+  to navy/royal — do not add new uses).
 - Dates: seed uses `minutesAgo/hoursAgo/daysAgo`; moments expire 24h after creation (expiresAt in seed is in the past for old ones — filter `new Date(m.expiresAt) > now`).
 - Keep every file self-contained; default-export the page component named in your brief.

@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#7857FF"/>
-      <stop offset="1" stop-color="#36D6E7"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="#0B1020"/>
-  <path d="M14 46V18l12 16 6-8 6 8 12-16v28" fill="none" stroke="url(#g)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="14" cy="18" r="3.4" fill="#36D6E7"/>
-  <circle cx="50" cy="18" r="3.4" fill="#7857FF"/>
-  <circle cx="32" cy="34" r="3.4" fill="#fff"/>
-  <circle cx="14" cy="46" r="3.4" fill="#7857FF"/>
-  <circle cx="50" cy="46" r="3.4" fill="#36D6E7"/>
+  <!-- MUSK mark: interlinked nodes forming a clean M monogram.
+       Primary Navy #142B4A + Royal Blue #2864DC on transparent. No gradients, no bolt. -->
+  <path d="M12 50V14l20 24 20-24v36" fill="none" stroke="#142B4A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="12" cy="14" r="4" fill="#2864DC"/>
+  <circle cx="52" cy="14" r="4" fill="#2864DC"/>
+  <circle cx="32" cy="38" r="4" fill="#2864DC"/>
+  <circle cx="12" cy="50" r="4" fill="#142B4A"/>
+  <circle cx="52" cy="50" r="4" fill="#142B4A"/>
 </svg>

@@ -5,29 +5,28 @@ export default {
   theme: {
     extend: {
       colors: {
-        navy: { 950: '#0B1020', 900: '#111831', 800: '#1A2342', 700: '#232E52', 600: '#2E3B66' },
-        violet: { DEFAULT: '#7857FF', 600: '#6A48F5', 700: '#5A38E8' },
-        cyanx: '#36D6E7',
-        ink: '#0B1020',
+        navy: { 950: '#0B1729', 900: '#142B4A', 800: '#1B3A5E', 700: '#234876', 600: '#2864DC' },
+        royal: '#2864DC',
+        lightblue: '#EAF2FF',
+        mist: '#F3F5F8',
+        border: '#E3E8EF',
+        textgrey: '#64748B',
+        success: '#16865B',
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
-        display: ['Sora', 'Inter', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        soft: '0 8px 30px rgba(11,16,32,0.08)',
-        lift: '0 16px 40px rgba(11,16,32,0.14)',
-        glow: '0 0 24px rgba(120,87,255,0.35)',
+        soft: '0 1px 2px rgba(20,43,74,0.05), 0 4px 12px rgba(20,43,74,0.06)',
+        lift: '0 4px 8px rgba(20,43,74,0.06), 0 12px 28px rgba(20,43,74,0.10)',
       },
       keyframes: {
         fadeUp: { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
         pulseDot: { '0%,100%': { opacity: 1 }, '50%': { opacity: 0.35 } },
-        shimmer: { from: { backgroundPosition: '200% 0' }, to: { backgroundPosition: '-200% 0' } },
       },
       animation: {
-        fadeUp: 'fadeUp .35s ease both',
+        fadeUp: 'fadeUp .3s ease both',
         pulseDot: 'pulseDot 1.6s ease-in-out infinite',
-        shimmer: 'shimmer 1.6s linear infinite',
       },
     },
   },
