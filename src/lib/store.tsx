@@ -12,7 +12,7 @@ const registeredCreds = new Map<string, RegisteredCred>()
 const resetCodes = new Map<string, string>()
 const verifyCodes = new Map<string, string>()
 
-const STORAGE_KEY = 'musk-state-v1'
+const STORAGE_KEY = 'musk-state-v2'
 
 // Old persisted state lacks the fields added later. Merge the seed defaults
 // for any missing array/object field so an old localStorage copy never
@@ -315,7 +315,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const id = uid()
         const code = String(Math.floor(100000 + Math.random() * 900000))
         verifyCodes.set(cleanEmail, code)
-        const colors = ['#142B4A', '#2864DC', '#64748B', '#F59E0B', '#22C55E']
+        const colors = ['#142B4A', '#2864DC', '#64748B', '#1E3A5F', '#3B5B7A']
         update((s) => ({
           ...s,
           users: [...s.users, { id, username: cleanUser, displayName: displayName.trim(), email: cleanEmail, bio: '', avatarColor: colors[s.users.length % colors.length], verified: false, online: true, role: 'user', status: 'active', followers: [], following: [], blocked: [], privacy: { profilePublic: true, showOnline: true, allowMessages: 'everyone', allowMentions: 'everyone', showActivity: true, discoverable: true }, createdAt: nowIso(), lastSeen: nowIso() }],

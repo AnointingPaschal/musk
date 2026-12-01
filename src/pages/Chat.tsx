@@ -596,7 +596,7 @@ export default function ChatPage() {
             {selected.type === 'group' ? `${selected.memberIds.length} members` : peer?.privacy.showOnline ? (peer?.online ? 'Online now' : peer ? `Last seen ${timeAgo(peer.lastSeen)}` : '') : 'Online status hidden'}
           </span>
         </button>
-        <div className="flex items-center gap-0.5 sm:gap-1">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           <button aria-label="Audio call" title="Audio call" onClick={() => startCall('audio')} className="rounded-full p-2.5 text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800"><Phone size={18} /></button>
           <button aria-label="Video call" title="Video call" onClick={() => startCall('video')} className="rounded-full p-2.5 text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800"><Video size={18} /></button>
           <button aria-label={selected.muted ? 'Unmute conversation' : 'Mute conversation'} title={selected.muted ? 'Unmute' : 'Mute'} onClick={() => toggleMute(selected.id)} className="rounded-full p-2.5 text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800">{selected.muted ? <VolumeX size={18} /> : <BellOff size={18} />}</button>
@@ -793,14 +793,14 @@ export default function ChatPage() {
             <button aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="rounded-full p-1 text-slate-400"><X size={14} /></button>
           </div>
         )}
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <input ref={imageRef} type="file" accept="image/*" className="hidden" aria-label="Attach image" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }} />
           <input ref={fileRef} type="file" className="hidden" aria-label="Attach file" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }} />
           <button aria-label="Attach image" title="Send a photo" onClick={() => imageRef.current?.click()} className="rounded-full p-2.5 text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800"><ImageIcon size={19} /></button>
           <button aria-label="Attach file" title="Attach a file" onClick={() => fileRef.current?.click()} className="rounded-full p-2.5 text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800"><Paperclip size={19} /></button>
           <button aria-label="Send a GIF or sticker" title="GIFs & stickers" onClick={() => setGifOpen((v) => !v)} className={cx('rounded-full p-2.5 hover:bg-mist dark:hover:bg-navy-800', gifOpen ? 'text-royal' : 'text-slate-500 dark:text-slate-300')}><Smile size={19} /></button>
-          <button aria-label="Share location" title="Share location" onClick={() => setLocationOpen(true)} className="rounded-full p-2.5 text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800"><MapPin size={19} /></button>
-          <button aria-label="Schedule message" title="Schedule message" onClick={() => { setScheduleText(composer); setScheduleOpen(true) }} className="rounded-full p-2.5 text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800"><CalendarClock size={19} /></button>
+          <button aria-label="Share location" title="Share location" onClick={() => setLocationOpen(true)} className="hidden rounded-full p-2.5 text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800 sm:block"><MapPin size={19} /></button>
+          <button aria-label="Schedule message" title="Schedule message" onClick={() => { setScheduleText(composer); setScheduleOpen(true) }} className="hidden rounded-full p-2.5 text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800 sm:block"><CalendarClock size={19} /></button>
           <textarea
             value={composer}
             onChange={(e) => onComposerChange(e.target.value)}

@@ -121,13 +121,13 @@ function BarChart({ data, label }: { data: { label: string; value: number }[]; l
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-textgrey">{label}</p>
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label={label}>
         {data.map((d, i) => {
-          const bh = Math.max(2, (d.value / max) * (h - 28))
+          const bh = Math.max(2, (d.value / max) * (h - 44))
           const x = 8 + i * ((w - 16) / data.length) + ((w - 16) / data.length - bw) / 2
           return (
             <g key={d.label}>
               <rect x={x} y={h - 20 - bh} width={bw} height={bh} rx={3} fill="#2864DC" />
               <text x={x + bw / 2} y={h - 6} textAnchor="middle" fontSize={9} fill="#64748B">{d.label}</text>
-              {d.value > 0 && <text x={x + bw / 2} y={h - 26 - bh} textAnchor="middle" fontSize={9} fill="#142B4A">{d.value}</text>}
+              {d.value > 0 && <text x={x + bw / 2} y={h - 24 - bh} textAnchor="middle" fontSize={9} fill="#142B4A">{d.value}</text>}
             </g>
           )
         })}
