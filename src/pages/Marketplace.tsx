@@ -96,8 +96,8 @@ export default function MarketplacePage() {
                   <p className="mt-0.5 text-xs text-textgrey dark:text-slate-400">{l.condition} · {l.category} · {timeAgo(l.createdAt)}</p>
                   <div className="mt-3 flex items-center gap-2 border-t border-border pt-3 dark:border-navy-700">
                     <Avatar user={seller} size={28} />
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{seller?.displayName} {seller?.verified && <VerifiedBadge />}</span>
-                    {mine && <Badge tone="slate">Your listing</Badge>}
+                    <span className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug" title={seller?.displayName}>{seller?.displayName} {seller?.verified && <VerifiedBadge />}</span>
+                    {mine && <Badge tone="slate" className="shrink-0">Your listing</Badge>}
                   </div>
                 </Card>
               )
@@ -123,7 +123,7 @@ export default function MarketplacePage() {
               <div className="mt-4 flex items-center gap-3 border-t border-border pt-4 dark:border-navy-700">
                 <Avatar user={state.users.find((u) => u.id === selected.sellerId)} size={40} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{state.users.find((u) => u.id === selected.sellerId)?.displayName}</p>
+                  <p className="break-words text-sm font-semibold leading-snug" title={state.users.find((u) => u.id === selected.sellerId)?.displayName}>{state.users.find((u) => u.id === selected.sellerId)?.displayName}</p>
                   <p className="text-xs text-textgrey dark:text-slate-400">Seller on MUSK</p>
                 </div>
               </div>

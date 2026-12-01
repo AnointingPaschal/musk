@@ -728,6 +728,7 @@ export interface ApiRoute {
 
 export const API_ROUTES: ApiRoute[] = [
   { method: 'GET', path: '/health', auth: 'public' },
+  { method: 'GET', path: '/api/health', auth: 'public' },
   { method: 'GET', path: '/api/docs', auth: 'public' },
   { method: 'GET', path: '/api/feed', auth: 'public' },
   { method: 'GET', path: '/api/conversations', auth: 'bearer' },

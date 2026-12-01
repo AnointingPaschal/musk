@@ -134,7 +134,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
             <span className="block truncate text-sm text-textgrey">@{me?.username}</span>
           </span>
         </button>
-        <nav className="flex-1 space-y-0.5 px-3 pb-4" aria-label="Main">
+        <nav className="min-h-0 flex-1 space-y-0.5 px-3 pb-4" aria-label="Main">
           {visible(TOP_NAV_ITEMS).map((item) => (
             <span key={item.to} onClick={onClose} className="block">
               <NavItemLink item={item} collapsed={false} badgeCount={badgeFor(item.to)} forceLabels />
@@ -155,7 +155,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
             )
           })}
         </nav>
-        <div className="border-t border-border p-3 dark:border-navy-700">
+        <div className="shrink-0 border-t border-border p-3 dark:border-navy-700">
           <button
             onClick={() => { onClose(); navigate('/home?compose=1') }}
             className="flex w-full items-center justify-center gap-2 rounded-full bg-navy-900 py-3 text-[16px] font-bold text-white transition-colors hover:bg-navy-800"

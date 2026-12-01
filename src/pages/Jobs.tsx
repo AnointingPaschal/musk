@@ -89,22 +89,22 @@ export default function JobsPage() {
               const mine = me?.id === j.posterId
               return (
                 <Card key={j.id} className={`p-4 ${selectedId === j.id ? 'ring-2 ring-royal' : ''}`}>
-                  <div className="flex flex-wrap items-start gap-3">
-                    <Avatar user={poster} size={40} />
+                  <div className="flex items-start gap-3">
+                    <Avatar user={poster} size={40} className="shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <button onClick={() => setSelectedId(j.id)} className="text-left text-base font-bold hover:text-royal">{j.title}</button>
-                      <p className="text-sm text-textgrey dark:text-slate-400">{j.company} · <MapPin size={12} className="inline" /> {j.location}</p>
-                      <p className="mt-1 flex flex-wrap gap-2 text-xs text-textgrey dark:text-slate-400">
+                      <button onClick={() => setSelectedId(j.id)} title={j.title} className="block w-full truncate text-left text-base font-bold hover:text-royal">{j.title}</button>
+                      <p className="truncate text-sm text-textgrey dark:text-slate-400">{j.company} · <MapPin size={12} className="inline" /> {j.location}</p>
+                      <p className="mt-1 text-sm font-semibold whitespace-nowrap">{j.salary}</p>
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-textgrey dark:text-slate-400">
                         <Badge tone="royal">{j.type}</Badge>
-                        <span>{j.salary}</span>
-                        <span>· {j.applicants.length} applicant{j.applicants.length === 1 ? '' : 's'} · {timeAgo(j.createdAt)}</span>
+                        <span>{j.applicants.length} applicant{j.applicants.length === 1 ? '' : 's'} · {timeAgo(j.createdAt)}</span>
                       </p>
                     </div>
-                    <div className="flex gap-2">
-                      <Btn variant="outline" className="px-3 py-1.5 text-xs" disabled={!me} onClick={() => { toggleSaveJob(j.id, me!.id); pushToast({ title: saved ? 'Job unsaved' : 'Job saved', kind: 'info' }) }}>
+                    <div className="flex shrink-0 gap-2">
+                      <Btn variant="outline" className="whitespace-nowrap px-3 py-1.5 text-xs" disabled={!me} onClick={() => { toggleSaveJob(j.id, me!.id); pushToast({ title: saved ? 'Job unsaved' : 'Job saved', kind: 'info' }) }}>
                         <Bookmark size={14} fill={saved ? 'currentColor' : 'none'} /> {saved ? 'Saved' : 'Save'}
                       </Btn>
-                      <Btn className="px-3 py-1.5 text-xs" disabled={!me || applied} onClick={() => apply(j)}>
+                      <Btn className="whitespace-nowrap px-3 py-1.5 text-xs" disabled={!me || applied} onClick={() => apply(j)}>
                         {applied ? 'Applied ✓' : 'Apply'}
                       </Btn>
                       {mine && (

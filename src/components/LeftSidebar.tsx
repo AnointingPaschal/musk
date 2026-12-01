@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
   ArrowLeftRight, Bell, Bookmark, Briefcase, Calendar, CalendarPlus, ChevronDown, Code, Compass,
   FileText, Folder, GraduationCap, Home, LayoutDashboard, LayoutGrid, LifeBuoy, List, ListChecks, LogOut,
-  MessageCircle, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PenLine, Play, Plus, Radio,
+  MessageCircle, Mic, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PenLine, Phone, Play, Plus, Radio,
   Settings, Sparkles, StickyNote, Store, TrendingUp, User, UserSearch, Users, UsersRound, Video,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
@@ -65,6 +65,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     label: 'Communicate',
     items: [
       { to: '/messages', label: 'Messages', icon: MessageCircle, badge: 'messages' },
+      { to: '/calls', label: 'Calls', icon: Phone, flag: 'calls' },
       { to: '/live', label: 'MUSK Live', icon: Radio, flag: 'liveRooms' },
       { to: '/audio', label: 'Audio', icon: Mic, flag: 'liveRooms' },
       { to: '/notifications', label: 'Notifications', icon: Bell, badge: 'notifications' },
@@ -209,7 +210,7 @@ export default function LeftSidebar() {
 
   return (
     <aside className={cx('fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:flex', collapsed ? 'w-[76px]' : 'w-[76px] lg:w-[264px]')} aria-label="Primary">
-      <div className={cx('flex pt-4', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-center px-3 lg:justify-between lg:px-5')}>
+      <div className={cx('flex shrink-0 pt-4', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-center px-3 lg:justify-between lg:px-5')}>
         <span className={collapsed ? 'hidden' : 'hidden lg:block'}><Logo /></span>
         <span className={collapsed ? 'block' : 'block lg:hidden'}><Logo size={36} withWordmark={false} /></span>
         <button
@@ -222,7 +223,10 @@ export default function LeftSidebar() {
         </button>
       </div>
 
-      <nav className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2 lg:px-3" aria-label="Main">
+      {/* The nav is the only flex child allowed to shrink: min-h-0 lets it
+          scroll internally instead of pushing the Post button and profile
+          card out of (or over) the nav at short viewport heights. */}
+      <nav className="mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2 lg:px-3" aria-label="Main">
         {visible(TOP_NAV_ITEMS).map((item) => (
           <NavItemLink key={item.to} item={item} collapsed={collapsed} badgeCount={badgeFor(item)} />
         ))}
@@ -257,8 +261,10 @@ export default function LeftSidebar() {
         })}
       </nav>
 
-      {/* Large full-width Post button under the nav */}
-      <div className="px-3 pb-2">
+      {/* Large full-width Post button under the nav — in normal flow at the
+          bottom of the flex column (never fixed/absolute), so it can never
+          overlap a nav item. */}
+      <div className="shrink-0 px-3 pb-2">
         {collapsed ? (
           <button onClick={openComposer} title="Post" aria-label="Post" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-navy-900 text-white shadow-lift transition-colors hover:bg-navy-800">
             <Plus size={24} />
@@ -275,8 +281,8 @@ export default function LeftSidebar() {
         )}
       </div>
 
-      {/* Profile card at the very bottom */}
-      <div className="border-t border-border p-2 dark:border-navy-700 lg:p-3">
+      {/* Profile card at the very bottom — in normal flow, never overlapping the nav. */}
+      <div className="shrink-0 border-t border-border p-2 dark:border-navy-700 lg:p-3">
         <div className="relative" ref={profileRef}>
           {profileMenuOpen && (
             <div className="absolute bottom-full left-0 z-50 mb-2 w-64 rounded-2xl border border-border bg-white p-1.5 shadow-lift dark:border-navy-700 dark:bg-navy-900" role="menu">

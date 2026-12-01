@@ -29,6 +29,27 @@ describe('worker smoke (in-memory fallback)', () => {
     const { status, body } = await call('/health')
     expect(status).toBe(200)
     expect(body.ok).toBe(true)
+    expect(body.service).toBe('musk-api')
+    expect(body.version).toBe('1.1.0')
+    expect(typeof body.time).toBe('string')
+  })
+
+  it('GET /api/health and /api/v1/health answer the same probe', async () => {
+    for (const path of ['/api/health', '/api/v1/health']) {
+      const { status, body } = await call(path)
+      expect(status).toBe(200)
+      expect(body.ok).toBe(true)
+      expect(body.service).toBe('musk-api')
+    }
+  })
+
+  it('GET /health answers cross-origin fetches (CORS header present)', async () => {
+    const res = await worker.fetch(
+      new Request('http://localhost/health', { headers: { Origin: 'https://musk-6gh.pages.dev' } }),
+      env,
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('https://musk-6gh.pages.dev')
   })
 
   it('GET /api/v1/feed returns the 6 seeded posts, newest first', async () => {

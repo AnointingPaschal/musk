@@ -389,6 +389,7 @@ function secondLastSegment(pathname: string): string {
 
 const DOCS = [
   { method: "GET", path: "/health", auth: "public" },
+  { method: "GET", path: "/api/health", auth: "public" },
   { method: "GET", path: "/api/docs", auth: "public" },
   { method: "GET", path: "/api/feed", auth: "public" },
   { method: "GET", path: "/api/conversations", auth: "bearer" },
@@ -443,13 +444,40 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/health$/,
-    handler: (_request, _env) =>
-      json({
-        ok: true,
-        status: "ok",
-        version: VERSION,
-        time: new Date().toISOString(),
-      }),
+    handler: (request, env) =>
+      json(
+        {
+          ok: true,
+          service: "musk-api",
+          status: "ok",
+          version: VERSION,
+          time: new Date().toISOString(),
+        },
+        200,
+        request,
+        env,
+      ),
+  },
+  {
+    // /api/health — same probe under the API prefix. /api/v1/health
+    // reaches this route too: the fetch handler strips /api/v1 before
+    // routing. The frontend health probe hits /health, but clients may
+    // use either prefixed form.
+    method: "GET",
+    pattern: /^\/api\/health$/,
+    handler: (request, env) =>
+      json(
+        {
+          ok: true,
+          service: "musk-api",
+          status: "ok",
+          version: VERSION,
+          time: new Date().toISOString(),
+        },
+        200,
+        request,
+        env,
+      ),
   },
   {
     method: "GET",

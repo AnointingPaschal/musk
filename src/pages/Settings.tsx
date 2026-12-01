@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Accessibility, Bell, Check, CreditCard, Download, Eye, EyeOff, Fingerprint, KeyRound, Languages, Lock, LogOut, Moon, Palette, ShieldAlert, ShieldCheck, Smartphone, Sun, Trash2, UserRound, Wallet } from 'lucide-react'
+import { Accessibility, Ban, Bell, Check, CreditCard, Download, Eye, EyeOff, Fingerprint, KeyRound, Languages, Lock, LogOut, Moon, Palette, ShieldAlert, ShieldCheck, Smartphone, Sun, Trash2, UserRound, Wallet } from 'lucide-react'
 import { useStore, PLAN_AI_CREDITS } from '../lib/store'
 import { API_BASE_URL } from '../lib/api'
 import { useUiStore } from '../lib/uiStore'
@@ -39,15 +39,11 @@ const SECTIONS: { id: Section; label: string; icon: React.ReactNode }[] = [
   { id: 'billing', label: 'Billing', icon: <Wallet size={15} /> },
   { id: 'notifications', label: 'Notifications', icon: <Bell size={15} /> },
   { id: 'devices', label: 'Devices', icon: <Smartphone size={15} /> },
-  { id: 'blocked', label: 'Blocked', icon: <BanIcon /> },
+  { id: 'blocked', label: 'Blocked', icon: <Ban size={15} /> },
   { id: 'ai', label: 'AI key', icon: <KeyRound size={15} /> },
   { id: 'accessibility', label: 'Accessibility', icon: <Accessibility size={15} /> },
   { id: 'danger', label: 'Danger zone', icon: <ShieldAlert size={15} /> },
 ]
-
-function BanIcon() {
-  return <span className="inline-flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 border-current text-[9px] font-bold leading-none">/</span>
-}
 
 function sectionFromLocation(pathname: string, search: string): Section {
   const fromPath = pathname.replace(/^\/settings\/?/, '').split('/')[0]
@@ -292,7 +288,9 @@ export default function SettingsPage() {
         action={<Btn variant="outline" onClick={() => { logout(); navigate('/auth', { replace: true }) }}><LogOut size={15} /> Sign out</Btn>}
       />
 
-      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Settings sections">
+      {/* Horizontally scrollable so no tab label is ever cut off at desktop
+          or mobile widths; each tab keeps its full label on one line. */}
+      <div className="mb-5 flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Settings sections">
         {SECTIONS.map((t) => (
           <button
             key={t.id}
@@ -300,7 +298,7 @@ export default function SettingsPage() {
             role="tab"
             aria-selected={section === t.id}
             onClick={() => goSection(t.id)}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition-colors ${section === t.id ? 'bg-navy-900 text-white shadow-soft dark:bg-royal' : 'border border-border bg-white text-slate-600 hover:bg-mist dark:border-navy-700 dark:bg-navy-900 dark:text-slate-300 dark:hover:bg-navy-800'}`}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-semibold transition-colors ${section === t.id ? 'bg-navy-900 text-white shadow-soft dark:bg-royal' : 'border border-border bg-white text-slate-600 hover:bg-mist dark:border-navy-700 dark:bg-navy-900 dark:text-slate-300 dark:hover:bg-navy-800'}`}
           >
             {t.icon} {t.label}
             {t.id === 'blocked' && blockedUsers.length > 0 && <Badge tone="rose" className="!px-1.5">{blockedUsers.length}</Badge>}
