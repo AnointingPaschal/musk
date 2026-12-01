@@ -13,7 +13,7 @@ beforeEach(() => {
  * the demo user. Feed reads posts through TanStack Query (src/lib/queries.ts),
  * so the render is wrapped in a fresh QueryClientProvider, and posts are
  * awaited because the query resolves asynchronously. */
-async function renderSignedInFeed() {
+async function renderSignedInFeed(entries: string[] = ['/home']) {
   let api: StoreApi | null = null
   function Probe() {
     api = useStore()
@@ -22,7 +22,7 @@ async function renderSignedInFeed() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={['/home']}>
+      <MemoryRouter initialEntries={entries}>
         <StoreProvider>
           <Probe />
           <FeedPage />
@@ -41,14 +41,13 @@ describe('Feed page', () => {
   it('renders the seed posts', async () => {
     await renderSignedInFeed()
     // p1 is pinned, so it renders twice (pinned section + main list).
-    expect((await screen.findAllByText(/Golden hour in Lisbon never misses/)).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText(/Ship the boring tokens/).length).toBeGreaterThanOrEqual(1)
+    expect((await screen.findAllByText(/A budget is a moral document/)).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/Three questions before any investment/).length).toBeGreaterThanOrEqual(1)
   })
 
   it('opens the composer, posts, and shows the new post at the top', async () => {
-    const { get } = await renderSignedInFeed()
-    // Open the composer from the collapsed "What's happening?" card.
-    fireEvent.click(screen.getByText("What's happening?"))
+    const { get } = await renderSignedInFeed(['/home?compose=1'])
+    // The composer opens as a modal from ?compose=1 (the inline card was removed).
     const box = screen.getByLabelText('Write a post')
     fireEvent.change(box, { target: { value: 'Hello from the component test #Testing' } })
     fireEvent.click(screen.getByRole('button', { name: 'Post' }))
@@ -58,14 +57,13 @@ describe('Feed page', () => {
   })
 
   it('keeps the Post button disabled while the composer is empty', async () => {
-    await renderSignedInFeed()
-    fireEvent.click(screen.getByText("What's happening?"))
+    await renderSignedInFeed(['/home?compose=1'])
     expect(screen.getByRole('button', { name: 'Post' })).toBeDisabled()
   })
 
   it('likes a post, updating the store', async () => {
     const { get } = await renderSignedInFeed()
-    // p4 ("Spent the weekend testing…") is not liked by the demo user in the seed.
+    // p4 (small language models / policy briefs) is not liked by the demo user in the seed.
     const before = get().state.posts.find((p) => p.id === 'p4')!.likes.length
     act(() => get().toggleLike('p4'))
     expect(get().state.posts.find((p) => p.id === 'p4')!.likes.length).toBe(before + 1)

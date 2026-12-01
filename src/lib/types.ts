@@ -114,6 +114,8 @@ export interface Community {
   mutedIds: ID[]
   slowModeSec?: number
   createdAt: string
+  /** Live-API communities report a count instead of a member roster. */
+  memberCount?: number
 }
 
 export interface LiveRoom {

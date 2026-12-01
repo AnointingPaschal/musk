@@ -209,10 +209,9 @@ export default function LeftSidebar() {
   const labelCls = collapsed ? 'hidden' : 'hidden lg:inline'
 
   return (
-    <aside className={cx('fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:flex', collapsed ? 'w-[76px]' : 'w-[76px] lg:w-[264px]')} aria-label="Primary">
-      <div className={cx('flex shrink-0 pt-3', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-center px-3 lg:justify-between lg:px-5')}>
-        <span className={collapsed ? 'hidden' : 'hidden lg:block'}><Logo /></span>
-        <span className={collapsed ? 'block' : 'block lg:hidden'}><Logo size={36} withWordmark={false} /></span>
+    <aside className={cx('fixed bottom-0 left-0 top-14 z-40 hidden flex-col border-r border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:flex', collapsed ? 'w-[76px]' : 'w-[76px] lg:w-[264px]')} aria-label="Primary">
+      <div className={cx('flex shrink-0 pt-3', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-end px-3 lg:px-5')}>
+        {/* Logo lives in the desktop top bar now — the sidebar starts with the collapse toggle. */}
         <button
           onClick={() => setSidebarCollapsed(!collapsed)}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

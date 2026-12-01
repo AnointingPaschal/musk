@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { AccountList, AppState, Article, BookmarkCollection, Bot, BroadcastChannel, DevApp, FollowRequest, Invoice, MediaFile, Message, MuskEvent, MuskNotification, Post, SupportTicket, User, Webhook } from './types'
 import { buildSeed } from './seed'
 import { DEMO_CREDENTIALS, sha256Hex, uid, nowIso } from './utils'
+import { setSessionToken } from './api'
 import { useUiStore } from './uiStore'
 
 export interface Toast { id: string; title: string; body?: string; kind: 'success' | 'error' | 'info' }
@@ -344,6 +345,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!target) return { ok: false, error: 'Account record not found.' }
         if (target.status === 'suspended') return { ok: false, error: 'This account has been suspended.' }
         update((s) => ({ ...s, currentUserId: target.id }))
+        // Demo accounts authenticate to the live Worker with the demo token
+        // (the Worker only accepts `demo-session` while DEMO_MODE is true).
+        // Without this, authed reads (notifications, messages) 401 and the
+        // app silently falls back to demo data.
+        setSessionToken(demo ? 'demo-session' : null)
         return { ok: true }
       },
 
@@ -367,7 +373,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, verifyCode: code }
       },
 
-      logout: () => update((s) => ({ ...s, currentUserId: null })),
+      logout: () => {
+        setSessionToken(null)
+        update((s) => ({ ...s, currentUserId: null }))
+      },
 
       requestPasswordReset: (email) => {
         const clean = email.trim().toLowerCase()

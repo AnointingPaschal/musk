@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { getTrendingHashtags } from '../src/lib/trending'
 import { extractHashtags } from '../src/lib/utils'
 import type { Post } from '../src/lib/types'
-import FeedPage from '../src/pages/Feed'
+import TrendingPage from '../src/pages/Trending'
 import { StoreProvider, useStore, type StoreApi } from '../src/lib/store'
 
 function post(over: Partial<Post> & { id: string; text: string }): Post {
@@ -71,12 +71,12 @@ describe('getTrendingHashtags (the ONE shared derivation)', () => {
   })
 })
 
-describe('Feed trending label', () => {
+describe('Trending page labels', () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
-  it('labels the by-likes list "Trending posts", never "Trending topics"', async () => {
+  it('never labels the by-likes list "Trending topics"', async () => {
     let api: StoreApi | null = null
     function Probe() {
       api = useStore()
@@ -88,7 +88,7 @@ describe('Feed trending label', () => {
         <MemoryRouter initialEntries={['/home']}>
           <StoreProvider>
             <Probe />
-            <FeedPage />
+            <TrendingPage />
           </StoreProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -96,7 +96,9 @@ describe('Feed trending label', () => {
     await act(async () => {
       await (api as unknown as StoreApi).login('demo@musk.app', 'Demo1234!')
     })
-    expect(await screen.findByText('Trending posts')).toBeInTheDocument()
+    // The by-likes list is "Most talked-about posts" - a post list, not topics.
+    expect(await screen.findByText('Most talked-about posts')).toBeInTheDocument()
     expect(screen.queryByText('Trending topics')).not.toBeInTheDocument()
+    expect(screen.queryByText('Trending posts')).not.toBeInTheDocument()
   })
 })

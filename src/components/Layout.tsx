@@ -1,6 +1,6 @@
 import React from 'react'
-import { Outlet, useNavigate } from 'react-router-dom'
-import { Bell, Moon, Search, Sun } from 'lucide-react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Bell, Compass, Home, MessageCircle, Moon, Search, Sun } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useApiStatus } from '../lib/uiStore'
 import { Logo, Avatar, Btn, Toasts } from './ui'
@@ -28,9 +28,11 @@ export default function Layout() {
   const { state, me, setTheme, pushToast, toasts, dismissToast } = useStore()
   const apiStatus = useApiStatus()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [query, setQuery] = React.useState('')
 
   const unread = state.notifications.filter((n) => n.userId === me?.id && !n.read).length
+  const unreadMessages = state.messages.filter((m) => m.senderId !== me?.id && !m.readBy.includes(me?.id ?? '') && !m.deleted).length
   const dark = state.settings.theme === 'dark'
   const collapsed = state.settings.sidebarCollapsed
 
@@ -42,12 +44,48 @@ export default function Layout() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-mist dark:bg-navy-950">
       <LeftSidebar />
       <RightSidebar
         variant="home"
-        className="fixed inset-y-0 right-0 z-40 hidden w-[300px] border-l border-border bg-white px-4 py-5 dark:border-navy-700 dark:bg-navy-950 lg:flex"
+        className="fixed bottom-0 right-0 top-14 z-40 hidden w-[300px] border-l border-border bg-white px-4 py-5 dark:border-navy-700 dark:bg-navy-950 lg:flex"
       />
+
+      {/* Desktop top bar (Facebook-style): logo + search left, icon nav
+          centred, theme + profile right. Mobile keeps its own header. */}
+      <header className="sticky top-0 z-40 hidden h-14 border-b border-border bg-white shadow-[0_1px_2px_rgba(16,24,40,0.05)] dark:border-navy-700 dark:bg-navy-950 md:block">
+        <div className="flex h-14 w-full items-center gap-4 px-4">
+          <Link to="/home" aria-label="MUSK home" className="shrink-0"><Logo /></Link>
+          <form onSubmit={doSearch} className="relative hidden w-60 shrink-0 lg:block" role="search">
+            <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search MUSK" aria-label="Search MUSK" className="w-full rounded-full border border-border bg-mist py-2 pl-10 pr-4 text-sm dark:border-navy-700 dark:bg-navy-800" />
+          </form>
+          <nav className="mx-auto flex items-center gap-1" aria-label="Primary">
+            {([
+              { to: '/home', icon: Home, label: 'Home', badge: 0, active: pathname === '/home' || pathname === '/' },
+              { to: '/explore', icon: Compass, label: 'Explore', badge: 0, active: pathname.startsWith('/explore') },
+              { to: '/notifications', icon: Bell, label: 'Notifications', badge: unread, active: pathname.startsWith('/notifications') },
+              { to: '/messages', icon: MessageCircle, label: 'Messages', badge: unreadMessages, active: pathname.startsWith('/messages') || pathname.startsWith('/chat') },
+            ] as const).map((item) => (
+              <Link key={item.to} to={item.to} aria-label={item.label} aria-current={item.active ? 'page' : undefined} className={cx('relative rounded-xl p-2.5 transition-colors', item.active ? 'bg-lightblue text-royal dark:bg-navy-800 dark:text-white' : 'text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800')}>
+                <item.icon size={22} />
+                {item.badge > 0 && <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-royal px-1 text-[10px] font-bold text-white">{item.badge > 99 ? '99+' : item.badge}</span>}
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {apiStatus === 'offline' && (
+              <span className="hidden rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 sm:inline-block dark:text-amber-400" title="The Worker API could not be reached, so this page is showing demo data.">
+                Offline demo data — API unreachable
+              </span>
+            )}
+            <Btn variant="ghost" className="!px-2.5" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setTheme(dark ? 'light' : 'dark')}>
+              {dark ? <Sun size={19} /> : <Moon size={19} />}
+            </Btn>
+            <button onClick={() => navigate('/profile')} aria-label="Your profile" className="rounded-full"><Avatar user={me} size={34} /></button>
+          </div>
+        </div>
+      </header>
 
       <div className={cx('pt-[53px] md:pt-0', 'md:pl-[76px]', collapsed ? '' : 'lg:pl-[264px]', 'lg:pr-[300px]')}>
         {/* Demo banner — only when the app is NOT live on the Worker API.
@@ -60,34 +98,6 @@ export default function Layout() {
               : 'Demo mode — sample data, no real accounts yet. Sign in with the demo credentials on the login screen.'}
           </div>
         )}
-        {/* Top bar — desktop only; MobileNavigation owns the mobile header */}
-        <header className="sticky top-0 z-30 hidden border-b border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:block">
-          <div className="mx-auto flex w-full max-w-[680px] items-center gap-3 px-4 py-3">
-            <div className="md:hidden"><Logo size={30} withWordmark={false} /></div>
-            <form onSubmit={doSearch} className="relative hidden min-w-0 flex-1 sm:block" role="search">
-              <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search people, posts, communities…" aria-label="Search" className="w-full rounded-full border border-border bg-mist py-2 pl-10 pr-4 text-sm dark:border-navy-700 dark:bg-navy-800" />
-            </form>
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              {/* Honest offline indicator: only when a Worker URL is
-                  configured but unreachable. In demo mode (no Worker URL)
-                  this never shows — demo data is the expected default. */}
-              {apiStatus === 'offline' && (
-                <span className="hidden rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 sm:inline-block dark:text-amber-400" title="The Worker API could not be reached, so this page is showing demo data.">
-                  Offline demo data — API unreachable
-                </span>
-              )}
-              <Btn variant="ghost" className="!px-2.5" aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={() => setTheme(dark ? 'light' : 'dark')}>
-                {dark ? <Sun size={19} /> : <Moon size={19} />}
-              </Btn>
-              <button onClick={() => navigate('/notifications')} aria-label="Notifications" className="relative rounded-[10px] p-2.5 text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800">
-                <Bell size={19} />
-                {unread > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-royal px-1 text-[10px] font-bold text-white">{unread}</span>}
-              </button>
-              <button onClick={() => navigate('/profile')} aria-label="Your profile" className="rounded-full md:hidden"><Avatar user={me} size={34} /></button>
-            </div>
-          </div>
-        </header>
 
         <main className="mx-auto w-full max-w-[680px] min-w-0 px-4 pb-24 pt-5 md:pb-10">
           <Outlet />

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BarChart3, Bookmark, CalendarClock, ChevronDown, Clock, Eye, FileText, Flag, Globe,
-  Heart, Image as ImageIcon, Link2, MessageCircle, MoreHorizontal, Pin, Repeat2, Search,
+  Heart, Image as ImageIcon, Link2, MessageCircle, MoreHorizontal, Pin, Plus, Repeat2, Search,
   Share2, Smile, TrendingUp, Users, Video, X,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
@@ -338,10 +338,12 @@ interface ScheduledLocal { id: string; text: string; scheduledAt: string; audien
 
 export default function FeedPage() {
   const { state, me, createPost, follow, saveDraft, deleteDraft, saveSearch, blockUser, pushToast } = useStore()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const q = (searchParams.get('q') ?? '').trim()
   const composeParam = searchParams.get('compose') === '1'
-  const [tab, setTab] = useState<Tab>('foryou')
+  // The Home feed is always 'For you' - the tab row was removed (2026-12-01).
+  const tab: Tab = 'foryou'
   // Feed posts come through TanStack Query (src/lib/queries.ts), whose
   // queryFn reads the store snapshot via the demo wrapper in src/lib/api.ts.
   // Mutations (likes, new posts, …) still go through the context store;
@@ -365,10 +367,8 @@ export default function FeedPage() {
   const [scheduledAt, setScheduledAt] = useState('')
   const [quoteOf, setQuoteOf] = useState<Post | null>(null)
   const [composerError, setComposerError] = useState('')
-  const [showPrefs, setShowPrefs] = useState(false)
-  const [showReposts, setShowReposts] = useState(true)
-  const [mediaOnly, setMediaOnly] = useState(false)
-  const [showDrafts, setShowDrafts] = useState(false)
+  const showReposts = true
+  const mediaOnly = false
   const [metaMap, setMetaMap] = useState<Record<string, PostMeta>>({})
   const [pendingMeta, setPendingMeta] = useState<PostMeta | null>(null)
   const [mutedAuthors, setMutedAuthors] = useState<string[]>([])
@@ -399,11 +399,6 @@ export default function FeedPage() {
   const posts = useMemo(() => {
     if (!me) return []
     let list = [...allPosts].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
-    if (tab === 'following') list = list.filter((p) => p.authorId === me.id || me.following.includes(p.authorId))
-    if (tab === 'communities') list = list.filter((p) => !!p.communityId)
-    if (tab === 'latest') list = [...list]
-    if (tab === 'media') list = list.filter((p) => !!p.imageUrl || (metaMap[p.id]?.mediaUrls?.length ?? 0) > 0 || (metaMap[p.id]?.videoUrls?.length ?? 0) > 0)
-    if (tab === 'popular') list = [...list].sort((a, b) => (b.likes.length + b.reposts.length * 2) - (a.likes.length + a.reposts.length * 2))
     if (!showReposts) list = list.filter((p) => p.authorId === me.id || !p.reposts.includes(me.id))
     if (mediaOnly) list = list.filter((p) => !!p.imageUrl || (metaMap[p.id]?.mediaUrls?.length ?? 0) > 0 || (metaMap[p.id]?.videoUrls?.length ?? 0) > 0)
     if (q) {
@@ -448,6 +443,18 @@ export default function FeedPage() {
     const needle = mentionQuery.toLowerCase()
     return state.users.filter((u) => u.username.toLowerCase().includes(needle) || u.displayName.toLowerCase().includes(needle)).slice(0, 5)
   }, [mentionQuery, state.users])
+  // Moments (status) strip - unexpired moments grouped by author.
+  const momentAuthors = useMemo(() => {
+    const byAuthor = new Map<string, typeof state.moments>()
+    for (const m of state.moments) {
+      if (new Date(m.expiresAt).getTime() <= Date.now()) continue
+      const list = byAuthor.get(m.authorId) ?? []
+      list.push(m)
+      byAuthor.set(m.authorId, list)
+    }
+    return Array.from(byAuthor.entries()).map(([authorId, moments]) => ({ authorId, moments }))
+  }, [state.moments])
+
 
   if (!me) return null
   const pollsOn = state.featureFlags.polls
@@ -541,21 +548,14 @@ export default function FeedPage() {
     pushToast({ title: 'Draft restored', kind: 'info' })
   }
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'foryou', label: 'For you' },
-    { id: 'following', label: 'Following' },
-    { id: 'communities', label: 'Communities' },
-    { id: 'latest', label: 'Latest' },
-    { id: 'media', label: 'Media' },
-    { id: 'popular', label: 'Popular' },
-  ]
+  const closeComposer = () => {
+    resetComposer()
+    setComposerOpen(false)
+  }
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="w-full">
       <div>
-        <h1>Home</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">See what people you follow and the wider community are sharing.</p>
-
         {q && (
           <div className="mt-4 flex items-center justify-between rounded-xl border border-royal/30 bg-lightblue px-4 py-3 dark:border-royal/40 dark:bg-navy-800">
             <p className="text-sm"><span className="text-slate-500 dark:text-slate-400">Results for</span> <strong>“{q}”</strong> · {posts.length} post{posts.length === 1 ? '' : 's'}</p>
@@ -575,17 +575,23 @@ export default function FeedPage() {
           </div>
         )}
 
-        {!composerOpen ? (
-          <Card className="mt-4 p-4">
-            <button type="button" onClick={() => setComposerOpen(true)} className="flex w-full items-center gap-3 text-left">
-              <Avatar user={me} size={44} />
-              <span className="flex-1 rounded-full border border-border bg-mist px-4 py-2.5 text-sm text-textgrey dark:border-navy-700 dark:bg-navy-800">What&apos;s happening?</span>
-              <Btn onClick={(e) => { e.stopPropagation(); setComposerOpen(true) }}>Post</Btn>
-            </button>
-          </Card>
-        ) : (
-          <Card className="mt-4 p-4">
-            <div className="flex gap-3">
+        <Modal open={composerOpen} onClose={closeComposer} title="New post" wide>
+{state.drafts.length > 0 && (
+          <div className="mb-4">
+            <p className="mb-2 flex items-center gap-2 text-sm font-bold"><FileText size={16} className="text-royal" /> Drafts ({state.drafts.length})</p>
+            <ul className="space-y-2">
+              {state.drafts.map((d) => (
+                <li key={d.id} className="flex items-center gap-2 rounded-xl border border-border bg-mist px-3 py-2 dark:border-navy-700 dark:bg-navy-800">
+                  <span className="min-w-0 flex-1 truncate text-sm">{d.text}</span>
+                  <span className="shrink-0 text-xs text-textgrey">{timeAgo(d.createdAt)}</span>
+                  <Btn variant="outline" className="!px-3 !py-1.5 text-xs" onClick={() => restoreDraft(d.id, d.text)}>Restore</Btn>
+                  <button type="button" aria-label="Delete draft" onClick={() => { deleteDraft(d.id); pushToast({ title: 'Draft deleted', kind: 'info' }) }} className="rounded-full p-1.5 text-slate-500 hover:bg-white dark:hover:bg-navy-700"><X size={15} /></button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="flex gap-3">
               <Avatar user={me} size={44} />
               <div className="min-w-0 flex-1">
                 {quoteOf && (
@@ -679,29 +685,8 @@ export default function FeedPage() {
                 </div>
               </div>
             </div>
-          </Card>
-        )}
 
-        {state.drafts.length > 0 && (
-          <Card className="mt-4 p-4">
-            <button type="button" onClick={() => setShowDrafts((v) => !v)} className="flex w-full items-center justify-between text-left" aria-expanded={showDrafts}>
-              <span className="flex items-center gap-2 text-sm font-bold"><FileText size={16} className="text-royal" /> Drafts ({state.drafts.length})</span>
-              <ChevronDown size={16} className={cx('transition-transform', showDrafts && 'rotate-180')} />
-            </button>
-            {showDrafts && (
-              <ul className="mt-3 space-y-2">
-                {state.drafts.map((d) => (
-                  <li key={d.id} className="flex items-center gap-2 rounded-xl border border-border bg-mist px-3 py-2 dark:border-navy-700 dark:bg-navy-800">
-                    <span className="min-w-0 flex-1 truncate text-sm">{d.text}</span>
-                    <span className="shrink-0 text-xs text-textgrey">{timeAgo(d.createdAt)}</span>
-                    <Btn variant="outline" className="!px-3 !py-1.5 text-xs" onClick={() => restoreDraft(d.id, d.text)}>Restore</Btn>
-                    <button type="button" aria-label="Delete draft" onClick={() => { deleteDraft(d.id); pushToast({ title: 'Draft deleted', kind: 'info' }) }} className="rounded-full p-1.5 text-slate-500 hover:bg-white dark:hover:bg-navy-700"><X size={15} /></button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        )}
+        </Modal>
 
         {scheduled.length > 0 && (
           <Card className="mt-4 p-4">
@@ -721,31 +706,35 @@ export default function FeedPage() {
           </Card>
         )}
 
-        <div className="mt-5 flex flex-wrap items-center gap-2" role="tablist" aria-label="Feed">
-          {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cx('rounded-full px-4 py-2 text-sm font-semibold transition-colors', tab === t.id ? 'bg-navy-900 text-white shadow-soft dark:bg-royal' : 'bg-white text-slate-600 border border-border dark:bg-navy-900 dark:border-navy-700 dark:text-slate-300')}>
-              {t.label}
-            </button>
-          ))}
-          <span className="ml-auto">
-            <Btn variant="outline" className="!px-3 !py-1.5 text-xs" onClick={() => setShowPrefs((v) => !v)}>Feed preferences</Btn>
-          </span>
-        </div>
-
-        {showPrefs && (
-          <Card className="mt-3 p-4">
-            <p className="text-sm font-bold">Feed preferences</p>
-            <div className="mt-3 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm">Show reposts</span>
-                <Toggle checked={showReposts} onChange={setShowReposts} label="Show reposts" />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm">Media only</span>
-                <Toggle checked={mediaOnly} onChange={setMediaOnly} label="Media only" />
-              </div>
+        {/* Moments (status) strip - the feed starts with moments, then posts. */}
+        {state.featureFlags.moments && (
+          <div className="mb-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-bold">Moments</p>
+              <Link to="/moments" className="text-xs font-semibold text-royal">See all &rarr;</Link>
             </div>
-          </Card>
+            <div className="mt-2 flex gap-3 overflow-x-auto pb-1" role="list" aria-label="Moments">
+              <button type="button" role="listitem" onClick={() => navigate('/moments')} className="flex w-16 shrink-0 flex-col items-center gap-1">
+                <span className="relative flex h-14 w-14 items-center justify-center rounded-full border-2 border-dashed border-royal bg-lightblue dark:bg-navy-800">
+                  <Avatar user={me} size={44} />
+                  <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-royal text-white"><Plus size={13} /></span>
+                </span>
+                <span className="w-full truncate text-center text-[11px] font-medium">You</span>
+              </button>
+              {momentAuthors.map(({ authorId }) => {
+                const u = state.users.find((x) => x.id === authorId)
+                if (!u || authorId === me?.id) return null
+                return (
+                  <button key={authorId} type="button" role="listitem" onClick={() => navigate('/moments')} className="flex w-16 shrink-0 flex-col items-center gap-1">
+                    <span className="rounded-full ring-2 ring-royal ring-offset-2 ring-offset-white dark:ring-offset-navy-950">
+                      <Avatar user={u} size={52} />
+                    </span>
+                    <span className="w-full truncate text-center text-[11px] font-medium">{u.displayName.split(' ')[0]}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         )}
 
         {pinnedPosts.length > 0 && tab === 'foryou' && (
@@ -782,8 +771,8 @@ export default function FeedPage() {
             <Card>
               <EmptyState
                 icon={<Search size={26} />}
-                title={q ? `No posts match “${q}”` : tab === 'following' ? 'Nothing from people you follow yet' : tab === 'communities' ? 'No community posts yet' : tab === 'media' ? 'No media posts yet' : 'No posts yet'}
-                body={q ? 'Try a different word or clear the search.' : tab === 'following' ? 'Follow people to fill this feed with their posts.' : tab === 'communities' ? 'Join a community to see its posts here.' : 'Be the first to share something.'}
+                title={q ? `No posts match “${q}”` : 'No posts yet'}
+                body={q ? 'Try a different word or clear the search.' : 'Be the first to share something.'}
                 action={q ? <Btn variant="outline" onClick={() => setSearchParams({})}>Clear search</Btn> : <Btn onClick={() => setComposerOpen(true)}>Write a post</Btn>}
               />
             </Card>
@@ -796,7 +785,7 @@ export default function FeedPage() {
 
         {!loading && !feedError && posts.length > 0 && (
           <div className="mt-5 text-center">
-            {(tab === 'foryou' || tab === 'latest') && totalPosts > 0 && (
+            {totalPosts > 0 && (
               <p className="mb-2 text-sm text-slate-500 dark:text-slate-400">
                 Showing {posts.length} of {totalPosts.toLocaleString()} posts
               </p>
@@ -812,83 +801,6 @@ export default function FeedPage() {
         )}
       </div>
 
-      <aside className="hidden space-y-4 lg:block">
-        <Card className="p-4">
-          <h2 className="flex items-center gap-2 text-base font-bold"><TrendingUp size={18} className="text-royal" />Trending posts</h2>
-          {trending.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">No trending posts yet.</p>
-          ) : (
-            <ul className="mt-3 space-y-3">
-              {trending.map((p) => {
-                const a = state.users.find((u) => u.id === p.authorId)
-                if (!a) return null
-                return (
-                  <li key={p.id} className="flex items-start gap-2.5">
-                    <Avatar user={a} size={32} />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{a.displayName}</p>
-                      <p className="line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{p.text}</p>
-                      <p className="mt-0.5 text-xs font-semibold text-rose-600">♥ {p.likes.length} like{p.likes.length === 1 ? '' : 's'}</p>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </Card>
-
-        <Card className="p-4">
-          <h2 className="flex items-center gap-2 text-base font-bold"><Users size={18} className="text-royal" />Who to follow</h2>
-          {suggestions.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">You are following everyone here.</p>
-          ) : (
-            <ul className="mt-3 space-y-3">
-              {suggestions.map((u) => (
-                <li key={u.id} className="flex items-center gap-2.5">
-                  <Avatar user={u} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1 truncate text-sm font-semibold">{u.displayName}{u.verified && <VerifiedBadge size={12} />}</p>
-                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">@{u.username}</p>
-                  </div>
-                  <Btn variant="outline" className="px-3 py-1.5 text-xs" onClick={() => follow(u.id)}>Follow</Btn>
-                </li>
-              ))}
-            </ul>
-          )}
-          {me.following.length > 0 && (
-            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Following {me.following.length} {me.following.length === 1 ? 'person' : 'people'} — tap a name on a post to open their profile and unfollow.</p>
-          )}
-        </Card>
-
-        <Card className="p-4">
-          <h2 className="text-base font-bold">Your communities</h2>
-          {myCommunities.length === 0 ? (
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">You have not joined any communities yet.</p>
-          ) : (
-            <ul className="mt-3 space-y-2">
-              {myCommunities.map((c) => (
-                <li key={c.id}>
-                  <Link to={`/communities/${c.id}`} className="flex items-center gap-2.5 rounded-xl px-2 py-2 hover:bg-mist dark:hover:bg-navy-800">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ background: c.color }}>{c.name.slice(0, 1)}</span>
-                    <span className="min-w-0"><span className="block truncate text-sm font-semibold">{c.name}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{c.members.length} members</span></span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Link to="/communities" className="mt-3 inline-block text-sm font-semibold text-royal">Browse all communities →</Link>
-        </Card>
-
-        <Card className="p-4">
-          <h2 className="flex items-center gap-2 text-base font-bold"><Globe size={17} className="text-royal" /> Explore more</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link to="/bookmarks" className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:border-royal hover:text-royal dark:border-navy-700">Bookmarks</Link>
-            <Link to="/lists" className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:border-royal hover:text-royal dark:border-navy-700">Lists</Link>
-            <Link to="/media" className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:border-royal hover:text-royal dark:border-navy-700">Media centre</Link>
-            <Link to="/moments" className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold hover:border-royal hover:text-royal dark:border-navy-700">Moments</Link>
-          </div>
-        </Card>
-      </aside>
     </div>
   )
 }

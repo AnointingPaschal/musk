@@ -121,7 +121,7 @@ describe('new module pages render with seed data', () => {
   it('Trending shows hashtags from real posts', async () => {
     await renderSignedIn(<TrendingPage />)
     // getTrendingHashtags lowercases tags, matching Explore.
-    expect(await screen.findByText('#photography')).toBeInTheDocument()
+    expect(await screen.findByText('#politics')).toBeInTheDocument()
   })
 
   it('People suggests users the demo user does not follow yet', async () => {

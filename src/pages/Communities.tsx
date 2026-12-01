@@ -12,6 +12,9 @@ import { cx, uid } from '../lib/utils'
 import type { Channel, Community, Post } from '../lib/types'
 
 type ChannelType = Channel['type']
+
+/** Live-API communities report a member count instead of a roster. */
+const memberCountOf = (c: Community) => c.memberCount ?? c.members.length
 const ALL_CHANNEL_TYPES: { type: ChannelType; label: string; icon: typeof Hash }[] = [
   { type: 'text', label: 'Discussion', icon: Hash },
   { type: 'announcement', label: 'Announcements', icon: Megaphone },
@@ -267,7 +270,7 @@ export default function CommunitiesPage() {
                   <p className="mt-1 max-w-xl text-sm text-slate-500 dark:text-slate-400">{community.description}</p>
                   <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                     <Badge tone="royal">{community.category}</Badge>
-                    <span className="inline-flex items-center gap-1"><Users size={14} /> {community.members.length} member{community.members.length === 1 ? '' : 's'}</span>
+                    <span className="inline-flex items-center gap-1"><Users size={14} /> {memberCountOf(community)} member{memberCountOf(community) === 1 ? '' : 's'}</span>
                     <span>· {allChannels.length} channel{allChannels.length === 1 ? '' : 's'}</span>
                     <span>· /{slug}</span>
                     {slowModeSec != null && slowModeSec > 0 && <span>· Slow mode {slowModeSec}s</span>}
@@ -313,7 +316,7 @@ export default function CommunitiesPage() {
         <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Community">
           {(['posts', 'members', 'events', 'moderation', 'analytics', 'bots'] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={detailTab === t} onClick={() => setDetailTab(t)} className={cx('rounded-full px-4 py-2 text-sm font-semibold capitalize', detailTab === t ? 'bg-navy-900 text-white shadow-soft dark:bg-royal' : 'border border-border bg-white text-slate-600 dark:border-navy-700 dark:bg-navy-900 dark:text-slate-300')}>
-              {t === 'posts' ? 'Channels & posts' : t === 'members' ? `Members (${community.members.length})` : t === 'moderation' ? `Moderation (${communityReports.filter((r) => r.status === 'open').length})` : t}
+              {t === 'posts' ? 'Channels & posts' : t === 'members' ? `Members (${memberCountOf(community)})` : t === 'moderation' ? `Moderation (${communityReports.filter((r) => r.status === 'open').length})` : t}
             </button>
           ))}
         </div>
@@ -438,7 +441,7 @@ export default function CommunitiesPage() {
 
         {detailTab === 'analytics' && (
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Members" value={community.members.length} sub={`${community.members.filter((m) => m.role !== 'member').length} admins & owners`} />
+            <Stat label="Members" value={memberCountOf(community)} sub={`${community.members.filter((m) => m.role !== 'member').length} admins & owners`} />
             <Stat label="Posts" value={communityPosts.length} sub="In this community" />
             <Stat label="Channels" value={allChannels.length} sub={`${allChannels.filter((c) => c.type === 'announcement').length} announcement`} />
             <Stat label="Events" value={communityEvents.length} sub={`${communityEvents.reduce((n, e) => n + e.rsvpIds.length, 0)} RSVPs total`} />
@@ -585,7 +588,14 @@ export default function CommunitiesPage() {
           {joinQuestions.length === 0 ? <p className="mt-1 text-sm text-slate-500">No join questions set.</p> : (
             <ul className="mt-1 space-y-1 text-sm text-slate-600 dark:text-slate-300">{joinQuestions.map((q, i) => <li key={i}>• {q}</li>)}</ul>
           )}
-          <h3 className="mt-6 text-sm font-bold">Members ({community.members.length})</h3>
+          <h3 className="mt-6 text-sm font-bold">Members ({memberCountOf(community)})</h3>
+          {community.members.length === 0 && (
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {community.memberCount !== undefined
+                ? 'The member roster is not served by the API yet — only the total count is shown.'
+                : 'No members yet.'}
+            </p>
+          )}
           <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
             {community.members.map((m) => {
               const u = state.users.find((x) => x.id === m.userId)
@@ -636,7 +646,7 @@ export default function CommunitiesPage() {
       return okCat && okSearch
     })
     .sort((a, b) => {
-      if (ranking === 'members') return b.members.length - a.members.length
+      if (ranking === 'members') return memberCountOf(b) - memberCountOf(a)
       if (ranking === 'activity') return activityOf(b) - activityOf(a)
       return b.createdAt.localeCompare(a.createdAt)
     })
@@ -713,7 +723,7 @@ export default function CommunitiesPage() {
                   <div className="p-4">
                     <h2 className="flex items-center gap-2 text-base font-bold">{c.name}{(ex.isPrivate ?? c.isPrivate) && <Lock size={13} className="text-textgrey" />}</h2>
                     <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-sm text-slate-500 dark:text-slate-400">{c.description}</p>
-                    <p className="mt-2 inline-flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400"><Users size={13} /> {c.members.length} member{c.members.length === 1 ? '' : 's'} · {c.channels.length} channel{c.channels.length === 1 ? '' : 's'} · {activityOf(c)} posts · /{slug}</p>
+                    <p className="mt-2 inline-flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400"><Users size={13} /> {memberCountOf(c)} member{memberCountOf(c) === 1 ? '' : 's'} · {c.channels.length} channel{c.channels.length === 1 ? '' : 's'} · {activityOf(c)} posts · /{slug}</p>
                   </div>
                 </button>
                 <div className="px-4 pb-4">

@@ -62,16 +62,16 @@ export function buildSeed(): AppState {
       { id: 'm12', conversationId: 'c-leo', senderId: 'u-leo', text: 'New single drops Friday. Want a first listen before anyone else?', kind: 'text', reactions: [], edited: false, deleted: false, readBy: ['u-demo'], createdAt: minutesAgo(25) },
     ],
     posts: [
-      { id: 'p1', authorId: 'u-maya', text: 'Golden hour in Lisbon never misses. Shot this on the 28 tram — no filter, just the city doing its thing. #Photography #Lisbon', likes: ['u-demo', 'u-ken', 'u-sara'], reactions: [{ emoji: '❤️', userIds: ['u-demo', 'u-ken'] }, { emoji: '🔥', userIds: ['u-sara'] }], reposts: ['u-ken'], savedBy: ['u-demo'], comments: [{ id: 'pc1', postId: 'p1', authorId: 'u-demo', text: 'This is wallpaper-worthy. The colours are unreal.', createdAt: hoursAgo(4) }, { id: 'pc2', postId: 'p1', authorId: 'u-ken', text: 'Lisbon light is a cheat code.', createdAt: hoursAgo(3) }], reported: false, createdAt: hoursAgo(6) },
-      { id: 'p2', authorId: 'u-ken', text: 'Hot take: the best design system is the one your team actually uses. Ship the boring tokens, document the weird edge cases, and iterate in public. #DesignSystems', likes: ['u-demo', 'u-maya'], reactions: [{ emoji: '👍', userIds: ['u-demo'] }], reposts: [], savedBy: [], comments: [{ id: 'pc3', postId: 'p2', authorId: 'u-sara', text: '“Ship the boring tokens” — framing this for our team wall.', createdAt: hoursAgo(7) }], reported: false, createdAt: hoursAgo(9) },
-      { id: 'p3', authorId: 'u-leo', text: 'Friday. New single. “Midnight Static”. Pre-save link in my profile — thank you for every listen so far. #Music', likes: ['u-demo', 'u-sara', 'u-maya'], reactions: [{ emoji: '🎵', userIds: ['u-demo', 'u-sara'] }], reposts: ['u-demo'], savedBy: ['u-demo'], comments: [], poll: { question: 'Which cover should we use for the single?', options: [{ id: 'po1', label: 'City skyline', votes: ['u-demo', 'u-sara', 'u-maya'] }, { id: 'po2', label: 'Black & white portrait', votes: ['u-ken'] }], endsAt: daysAgo(-2) }, reported: false, createdAt: hoursAgo(12) },
-      { id: 'p4', authorId: 'u-ana', text: 'Spent the weekend testing how well small language models summarise long group chats. Short version: surprisingly well, as long as you give them the thread, not just the last message. #AI', likes: ['u-ken'], reactions: [], reposts: [], savedBy: [], comments: [], reported: false, createdAt: daysAgo(1) },
+      { id: 'p1', authorId: 'u-maya', text: 'A budget is a moral document. Where a government puts its money is where its priorities actually live — everything else is a press release. #Politics #Governance', likes: ['u-demo', 'u-ken', 'u-sara'], reactions: [{ emoji: '❤️', userIds: ['u-demo', 'u-ken'] }, { emoji: '🔥', userIds: ['u-sara'] }], reposts: ['u-ken'], savedBy: ['u-demo'], comments: [{ id: 'pc1', postId: 'p1', authorId: 'u-demo', text: 'Well argued. The priorities point is the whole debate.', createdAt: hoursAgo(4) }, { id: 'pc2', postId: 'p1', authorId: 'u-ken', text: 'Shared this with my team. The framing is exactly right.', createdAt: hoursAgo(3) }], reported: false, createdAt: hoursAgo(6) },
+      { id: 'p2', authorId: 'u-ken', text: 'Three questions before any investment: what is the business, what is the price, and what could go wrong? If you cannot answer all three, wait. #Investing #Finance', likes: ['u-demo', 'u-maya'], reactions: [{ emoji: '👍', userIds: ['u-demo'] }], reposts: [], savedBy: [], comments: [{ id: 'pc3', postId: 'p2', authorId: 'u-sara', text: 'That third question is the one most people skip.', createdAt: hoursAgo(7) }], reported: false, createdAt: hoursAgo(9) },
+      { id: 'p3', authorId: 'u-leo', text: 'Friday briefing: our policy note on the new rates decision is live. The short version — patience beats panic. #Economics #Policy', likes: ['u-demo', 'u-sara', 'u-maya'], reactions: [{ emoji: '🎵', userIds: ['u-demo', 'u-sara'] }], reposts: ['u-demo'], savedBy: ['u-demo'], comments: [], poll: { question: 'Which topic should we cover next?', options: [{ id: 'po1', label: 'African trade', votes: ['u-demo', 'u-sara', 'u-maya'] }, { id: 'po2', label: 'Startup funding', votes: ['u-ken'] }], endsAt: daysAgo(-2) }, reported: false, createdAt: hoursAgo(12) },
+      { id: 'p4', authorId: 'u-ana', text: 'Spent the weekend testing how well small language models summarise long policy briefs. Short version: surprisingly well, as long as you give them the thread, not just the last message. #AI', likes: ['u-ken'], reactions: [], reposts: [], savedBy: [], comments: [], reported: false, createdAt: daysAgo(1) },
       { id: 'p5', authorId: 'u-nova', text: 'We just shipped Nova Boards 2.0 — shared files, live cursors and tasks in one calm place. Free for teams up to 10. #Product', likes: ['u-demo'], reactions: [], reposts: [], savedBy: [], comments: [], reported: false, createdAt: daysAgo(2) },
       { id: 'p6', authorId: 'u-sara', text: 'SPAMMY LINK — get rich quick, click here now!!!', likes: [], reactions: [], reposts: [], savedBy: [], comments: [], reported: true, createdAt: hoursAgo(1) },
     ],
     communities: [
       {
-        id: 'com-design', name: 'Design Systems Guild', description: 'A community for people building design systems, tokens and component libraries.', category: 'Design', color: '#142B4A',
+        id: 'com-design', name: 'Policy & Governance Forum', description: 'Policy analysis, governance debates and civic education.', category: 'Politics', color: '#142B4A',
         members: [{ userId: 'u-demo', role: 'owner' }, { userId: 'u-maya', role: 'admin' }, { userId: 'u-ken', role: 'member' }, { userId: 'u-sara', role: 'member' }],
         channels: [
           { id: 'ch-general', communityId: 'com-design', name: 'general', description: 'Open discussion', type: 'text' },
@@ -82,7 +82,7 @@ export function buildSeed(): AppState {
         createdAt: daysAgo(200),
       },
       {
-        id: 'com-photo', name: 'Light Chasers', description: 'Photography community — weekly prompts, honest critique, no gear snobbery.', category: 'Photography', color: '#2864DC',
+        id: 'com-photo', name: 'Markets & Money', description: 'Investing, markets and personal finance — analysis, not hype.', category: 'Finance', color: '#2864DC',
         members: [{ userId: 'u-maya', role: 'owner' }, { userId: 'u-demo', role: 'member' }, { userId: 'u-leo', role: 'member' }],
         channels: [
           { id: 'ch-prompt', communityId: 'com-photo', name: 'weekly-prompt', description: 'This week: golden hour', type: 'text' },
@@ -92,7 +92,7 @@ export function buildSeed(): AppState {
         createdAt: daysAgo(150),
       },
       {
-        id: 'com-builders', name: 'Indie Builders', description: 'Founders and makers shipping small products, sharing numbers honestly.', category: 'Startups', color: '#1E3A5F',
+        id: 'com-builders', name: 'Founders Circle', description: 'Founders building real businesses: fundraising, hiring, shipping.', category: 'Business', color: '#1E3A5F',
         members: [{ userId: 'u-ken', role: 'owner' }, { userId: 'u-demo', role: 'member' }, { userId: 'u-ana', role: 'member' }],
         channels: [
           { id: 'ch-ship', communityId: 'com-builders', name: 'ship-it', description: 'What did you ship this week?', type: 'text' },
@@ -108,9 +108,9 @@ export function buildSeed(): AppState {
       { id: 'lr3', title: 'Morning photo walk — Lisbon edition', hostId: 'u-maya', kind: 'video', topic: 'Photography', scheduledAt: daysAgo(-1), live: false, audienceIds: [], speakers: ['u-maya'], raisedHands: [], chat: [] },
     ],
     moments: [
-      { id: 'mo1', authorId: 'u-maya', kind: 'text', text: 'Sunrise shoot at 6am. Worth every minute. ☀️', audience: 'everyone', createdAt: hoursAgo(3), expiresAt: daysAgo(-1) },
-      { id: 'mo2', authorId: 'u-leo', kind: 'text', text: 'Studio day. The new track is almost there…', audience: 'followers', createdAt: hoursAgo(7), expiresAt: daysAgo(-1) },
-      { id: 'mo3', authorId: 'u-demo', kind: 'text', text: 'Shipping something new this week. Stay tuned.', audience: 'everyone', createdAt: hoursAgo(10), expiresAt: daysAgo(-1) },
+      { id: 'mo1', authorId: 'u-maya', kind: 'text', text: 'Morning review done before 7am. The quiet hours are where the real work happens.', audience: 'everyone', createdAt: hoursAgo(3), expiresAt: daysAgo(-1) },
+      { id: 'mo2', authorId: 'u-leo', kind: 'text', text: 'Policy briefing day. The new rates note is almost ready…', audience: 'followers', createdAt: hoursAgo(7), expiresAt: daysAgo(-1) },
+      { id: 'mo3', authorId: 'u-demo', kind: 'text', text: 'Launching something new this week. Stay tuned.', audience: 'everyone', createdAt: hoursAgo(10), expiresAt: daysAgo(-1) },
     ],
     teams: [
       { id: 't1', name: 'Northwind Studio', description: 'Core product team', color: '#142B4A', memberIds: ['u-demo', 'u-maya', 'u-ken', 'u-sara'] },
@@ -216,7 +216,7 @@ export function buildSeed(): AppState {
     ],
     events: [
       { id: 'ev1', title: 'Design critique — portfolio reviews', description: 'Bring one project and get kind, specific feedback from the Guild.', hostId: 'u-maya', communityId: 'com-design', startAt: daysAgo(-2), endAt: daysAgo(-2), timezone: 'Africa/Lagos', location: 'Online — MUSK live room', online: true, rsvpIds: ['u-demo', 'u-ken', 'u-sara'], createdAt: daysAgo(6) },
-      { id: 'ev2', title: 'Indie Builders demo night', description: 'Five builders, five minutes each. Show what you shipped this week — numbers welcome.', hostId: 'u-ken', communityId: 'com-builders', startAt: daysAgo(-3), endAt: daysAgo(-3), timezone: 'Africa/Lagos', location: 'Online — MUSK live room', online: true, rsvpIds: ['u-demo', 'u-ana'], createdAt: daysAgo(4) },
+      { id: 'ev2', title: 'Founders Circle demo night', description: 'Five builders, five minutes each. Show what you shipped this week — numbers welcome.', hostId: 'u-ken', communityId: 'com-builders', startAt: daysAgo(-3), endAt: daysAgo(-3), timezone: 'Africa/Lagos', location: 'Online — MUSK live room', online: true, rsvpIds: ['u-demo', 'u-ana'], createdAt: daysAgo(4) },
       { id: 'ev3', title: 'Golden hour photo walk — Lagos', description: 'A slow evening walk along the waterfront, shooting the last light together.', hostId: 'u-maya', communityId: 'com-photo', startAt: daysAgo(-5), endAt: daysAgo(-5), timezone: 'Africa/Lagos', location: 'Lekki waterfront, Lagos', online: false, rsvpIds: ['u-demo', 'u-leo'], createdAt: daysAgo(7) },
     ],
     broadcastChannels: [
@@ -267,7 +267,7 @@ export function buildSeed(): AppState {
     ],
     pinnedPostIds: ['p1'],
     savedSearches: ['design systems', 'Lisbon photography'],
-    recentSearches: ['design systems', 'Maya Chen', 'Indie Builders'],
+    recentSearches: ['policy', 'Maya Chen', 'Founders Circle'],
     myPlanId: 'plan-pro',
     aiCreditsUsed: 12,
     contactMessages: [

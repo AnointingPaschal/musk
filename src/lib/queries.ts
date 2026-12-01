@@ -151,7 +151,31 @@ export function useCommunities(q?: string) {
     queryKey: ['communities', apiStatus, q ?? '', state.communities.map((c) => `${c.id}:${c.members.length}`).join('|')],
     queryFn: () =>
       liveOrDemo(
-        async () => (await api.communities.list(q ? { q } : undefined)).data,
+        async () => {
+          const rows = (await api.communities.list(q ? { q } : undefined)).data
+          // The live API returns a slim CommunityOut (id, name, slug,
+          // description, category, memberCount, createdAt) — no member
+          // roster, channels or moderation lists. Fill the full shape so
+          // the Communities page (which reads members/channels/bannedIds)
+          // cannot crash on live data.
+          return rows.map((c) => {
+            const live = c as unknown as Partial<Community> & { memberCount?: number }
+            return {
+              ...c,
+              color: live.color ?? '#142B4A',
+              members: live.members ?? [],
+              channels: live.channels ?? [
+                { id: `${c.id}-general`, communityId: c.id, name: 'general', description: '', type: 'text' as const },
+              ],
+              isPrivate: live.isPrivate ?? false,
+              rules: live.rules ?? [],
+              joinQuestions: live.joinQuestions ?? [],
+              bannedIds: live.bannedIds ?? [],
+              mutedIds: live.mutedIds ?? [],
+              memberCount: live.memberCount,
+            }
+          })
+        },
         () => demoFetchCommunities(state, q),
       ),
     placeholderData: (prev: Community[] | undefined) => prev,

@@ -175,8 +175,8 @@ const rateLimits = new Map<string, RateEntry>();
 function validateSession(token: string, env: Env): SessionUser | null {
   if (env.DEMO_MODE === "true" && token === "demo-session") {
     return {
-      id: "00000000-0000-0000-0000-000000000001",
-      username: "demo",
+      id: "u-demo",
+      username: "alex",
       email: "demo@musk.app",
       role: "user",
     };
