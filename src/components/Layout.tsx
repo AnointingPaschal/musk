@@ -77,6 +77,10 @@ export default function Layout() {
       </aside>
 
       <div className="md:pl-64">
+        {/* Demo banner sits above the sticky header so it scrolls away and never covers page headings */}
+        <div className="border-b border-amber-200/70 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+          Demo mode — sample data, no real accounts yet. Sign in with the demo credentials on the login screen.
+        </div>
         {/* Top bar */}
         <header className="sticky top-0 z-30 glass border-b border-slate-200/70 dark:border-navy-700/50">
           <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
@@ -95,9 +99,6 @@ export default function Layout() {
               </button>
               <button onClick={() => navigate('/profile')} aria-label="Your profile" className="rounded-full md:hidden"><Avatar user={me} size={34} /></button>
             </div>
-          </div>
-          <div className="border-t border-amber-200/70 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-medium text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
-            Demo mode — sample data, no real accounts yet. Sign in with the demo credentials on the login screen.
           </div>
         </header>
 
