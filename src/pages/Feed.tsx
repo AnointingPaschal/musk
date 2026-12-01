@@ -7,7 +7,8 @@ import {
 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useFeedPosts } from '../lib/queries'
-import { cx, fileToDataUrl, timeAgo, uid } from '../lib/utils'
+import { getTrendingHashtags } from '../lib/trending'
+import { cx, extractHashtags, fileToDataUrl, timeAgo, uid } from '../lib/utils'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, Skeleton, Textarea, Toggle, VerifiedBadge } from '../components/ui'
 import type { Post, User } from '../lib/types'
 
@@ -417,7 +418,19 @@ export default function FeedPage() {
     return state.pinnedPostIds.map((id) => (feedQuery.data ?? []).find((p) => p.id === id)).filter((p): p is Post => !!p)
   }, [state.pinnedPostIds, feedQuery.data, me])
 
-  const trending = useMemo(() => [...(feedQuery.data ?? [])].sort((a, b) => b.likes.length - a.likes.length).slice(0, 3), [feedQuery.data])
+  // "Trending posts" (this label is deliberate — never "Trending topics")
+  // is derived from the ONE shared helper getTrendingHashtags
+  // (src/lib/trending.ts), the same derivation Explore, Search and the
+  // Layout rail use: the most-liked posts among those carrying a top
+  // trending tag, falling back to the most-liked posts overall when no
+  // post carries a trending tag yet.
+  const trending = useMemo(() => {
+    const posts = feedQuery.data ?? []
+    const topTags = new Set(getTrendingHashtags(posts, 5).map((t) => t.tag.slice(1)))
+    const tagged = posts.filter((p) => extractHashtags(p.text).some((t) => topTags.has(t)))
+    const pool = tagged.length > 0 ? tagged : posts
+    return [...pool].sort((a, b) => b.likes.length - a.likes.length).slice(0, 3)
+  }, [feedQuery.data])
   const suggestions = useMemo(() => {
     if (!me) return []
     return state.users.filter((u) => u.id !== me.id && !me.following.includes(u.id) && u.status === 'active').slice(0, 3)

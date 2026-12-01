@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Accessibility, Bell, Check, CreditCard, Download, Eye, EyeOff, Fingerprint, KeyRound, Languages, Lock, LogOut, Moon, Palette, ShieldAlert, ShieldCheck, Smartphone, Sun, Trash2, UserRound, Wallet } from 'lucide-react'
 import { useStore, PLAN_AI_CREDITS } from '../lib/store'
+import { API_BASE_URL } from '../lib/api'
+import { useUiStore } from '../lib/uiStore'
+import { getPushSubscription, isPushConfigured, isPushSupported, subscribePush, unsubscribePush } from '../lib/push'
 import { downloadText, timeAgo } from '../lib/utils'
 import { NAV_LABELS, type NavLabelKey } from '../lib/i18n'
 import { Badge, Btn, Card, Input, Label, Modal, PageHeader, Toggle } from '../components/ui'
@@ -82,6 +85,70 @@ export default function SettingsPage() {
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   // No store setting exists for login alerts yet — kept for this session only.
   const [loginAlerts, setLoginAlerts] = useState(true)
+
+  // Live-API connection (Worker at VITE_API_URL) — see src/lib/uiStore.ts.
+  const apiStatus = useUiStore((s) => s.apiStatus)
+  const probeApiStatus = useUiStore((s) => s.probeApiStatus)
+  const [retestBusy, setRetestBusy] = useState(false)
+  const handleRetest = async () => {
+    setRetestBusy(true)
+    const next = await probeApiStatus(true)
+    setRetestBusy(false)
+    pushToast({
+      title: next === 'live' ? 'API reachable' : next === 'offline' ? 'API unreachable' : 'Demo mode — no Worker URL configured',
+      body: next === 'live' ? 'Live data is being used where the Worker serves it.' : next === 'offline' ? 'Showing demo data until the Worker answers again.' : undefined,
+      kind: next === 'live' ? 'success' : next === 'offline' ? 'error' : 'info',
+    })
+  }
+
+  // Web Push subscription state — checked when the Notifications
+  // section opens, and after every enable/disable tap.
+  type PushState = 'checking' | 'supported' | 'unsupported' | 'not-configured' | 'subscribed' | 'failed'
+  const [pushState, setPushState] = useState<PushState>('checking')
+  const [pushMsg, setPushMsg] = useState('')
+  const [pushBusy, setPushBusy] = useState(false)
+  const refreshPush = async () => {
+    setPushState('checking')
+    if (!isPushSupported()) {
+      setPushState('unsupported')
+      setPushMsg('Push notifications are not supported in this browser.')
+      return
+    }
+    if (!isPushConfigured()) {
+      setPushState('not-configured')
+      setPushMsg('Push not configured — VAPID public key is not set.')
+      return
+    }
+    const sub = await getPushSubscription()
+    setPushState(sub ? 'subscribed' : 'supported')
+    setPushMsg(sub ? 'This device is subscribed to push notifications.' : 'Push is available — enable it to get notified on this device.')
+  }
+  useEffect(() => {
+    if (section === 'notifications') void refreshPush()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section])
+  const handleEnablePush = async () => {
+    setPushBusy(true)
+    const res = await subscribePush()
+    setPushBusy(false)
+    if (res.ok) {
+      setPushState('subscribed')
+      setPushMsg('This device is subscribed to push notifications.')
+      pushToast({ title: 'Push notifications enabled', kind: 'success' })
+    } else {
+      setPushState('failed')
+      setPushMsg(res.error ?? 'Push subscription failed.')
+      pushToast({ title: 'Push could not be enabled', body: res.error, kind: 'error' })
+    }
+  }
+  const handleDisablePush = async () => {
+    setPushBusy(true)
+    await unsubscribePush()
+    setPushBusy(false)
+    setPushState('supported')
+    setPushMsg('Push notifications are off on this device.')
+    pushToast({ title: 'Push notifications disabled', kind: 'success' })
+  }
 
   useEffect(() => {
     setSection(sectionFromLocation(location.pathname, location.search))
@@ -256,6 +323,27 @@ export default function SettingsPage() {
             <>
               {row('Export my data', 'Download your profile, posts, messages and articles as JSON.', <Btn variant="outline" onClick={handleExport}><Download size={15} /> Export</Btn>)}
               {row('Reset demo data', 'Restore the starter content and accounts.', <Btn variant="outline" onClick={() => goSection('danger')}>Reset…</Btn>)}
+            </>
+          ))}
+          {card('Connection', 'Where this app gets its data — the live Worker API or local demo data.', (
+            <>
+              {row('Worker URL', API_BASE_URL || 'Not configured — set VITE_API_URL to use the live API.', <Btn variant="outline" onClick={handleRetest} disabled={retestBusy}>{retestBusy ? 'Testing…' : 'Retest'}</Btn>)}
+              <p className="text-sm">
+                Status:{' '}
+                <span className="font-semibold">
+                  {apiStatus === 'live' && 'Live — the Worker answered.'}
+                  {apiStatus === 'offline' && 'Offline — API unreachable, showing demo data.'}
+                  {apiStatus === 'demo' && 'Demo — no Worker URL configured, demo data is the default.'}
+                  {apiStatus === 'unknown' && 'Checking…'}
+                </span>
+              </p>
+              <p className="text-xs text-textgrey dark:text-slate-400">
+                {apiStatus === 'offline'
+                  ? 'The app keeps working on demo data while the API is unreachable. Retest to try the Worker again.'
+                  : apiStatus === 'live'
+                    ? 'Reads that the Worker serves come from live data; anything it does not serve yet still uses demo data.'
+                    : 'Demo accounts work fully offline.'}
+              </p>
             </>
           ))}
         </div>
@@ -580,6 +668,29 @@ export default function SettingsPage() {
                 })}
               </div>
               {state.mutedCategories.length > 0 && <p className="text-xs text-textgrey dark:text-slate-400">Muted now: {state.mutedCategories.join(', ')}</p>}
+            </>
+          ))}
+          {card('Push notifications', 'Get notified on this device even when MUSK is closed.', (
+            <>
+              <p className="text-sm text-textgrey dark:text-slate-400">
+                {pushState === 'checking' ? 'Checking push support…' : pushMsg}
+              </p>
+              {pushState === 'subscribed' ? (
+                <Btn variant="outline" onClick={handleDisablePush} disabled={pushBusy}>{pushBusy ? 'Disabling…' : 'Disable push'}</Btn>
+              ) : (
+                <Btn onClick={handleEnablePush} disabled={pushBusy || pushState === 'checking' || pushState === 'unsupported' || pushState === 'not-configured'}>
+                  {pushBusy ? 'Enabling…' : 'Enable push'}
+                </Btn>
+              )}
+              {pushState === 'not-configured' && (
+                <p className="text-xs text-textgrey dark:text-slate-400">Push is not configured yet — the app needs a VAPID public key (VITE_VAPID_PUBLIC_KEY) before this device can subscribe.</p>
+              )}
+              {pushState === 'unsupported' && (
+                <p className="text-xs text-textgrey dark:text-slate-400">This browser does not support Web Push. In-app notifications above still work.</p>
+              )}
+              {pushState === 'failed' && (
+                <p className="text-xs text-textgrey dark:text-slate-400">The last attempt failed — see the message above for the reason, then try again.</p>
+              )}
             </>
           ))}
         </div>

@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AtSign, Bell, BellOff, Briefcase, CheckCheck, Clock, Heart, Megaphone, MessageCircle, Radio, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react'
+import { AtSign, BadgeCheck, Bell, BellOff, Briefcase, CheckCheck, Clock, Heart, Megaphone, MessageCircle, Radio, Repeat2, ShieldAlert, UserPlus, Users } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useNotifications } from '../lib/queries'
 import { cx, timeAgo } from '../lib/utils'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, PageHeader, Skeleton, Toggle } from '../components/ui'
-import type { MuskNotification } from '../lib/types'
+import type { MuskNotification, User } from '../lib/types'
 
-type CategoryId = 'followers' | 'mentions' | 'likes' | 'replies' | 'reposts' | 'messages' | 'announcements' | 'live' | 'workspace' | 'business' | 'security'
+type CategoryId = 'followers' | 'mentions' | 'verified' | 'likes' | 'replies' | 'reposts' | 'messages' | 'announcements' | 'live' | 'workspace' | 'business' | 'security'
 
-const CATEGORIES: { id: CategoryId; label: string; match: (n: MuskNotification) => boolean }[] = [
+const CATEGORIES: { id: CategoryId; label: string; match: (n: MuskNotification, users: User[]) => boolean }[] = [
   { id: 'followers', label: 'Followers', match: (n) => n.kind === 'follow' },
   { id: 'mentions', label: 'Mentions', match: (n) => n.kind === 'mention' },
+  { id: 'verified', label: 'Verified', match: (n, users) => !!n.actorId && !!users.find((u) => u.id === n.actorId)?.verified },
   { id: 'likes', label: 'Likes', match: (n) => n.kind === 'like' },
   { id: 'replies', label: 'Replies', match: (n) => n.kind === 'message' && /replied|reply/i.test(n.title + n.body) },
   { id: 'reposts', label: 'Reposts', match: (n) => n.kind === 'like' && /repost/i.test(n.title + n.body) },
@@ -37,6 +38,7 @@ const KIND_ICON: Record<MuskNotification['kind'], React.ReactNode> = {
 const CATEGORY_ICON: Record<CategoryId, React.ReactNode> = {
   followers: <UserPlus size={15} />,
   mentions: <AtSign size={15} />,
+  verified: <BadgeCheck size={15} />,
   likes: <Heart size={15} />,
   replies: <MessageCircle size={15} />,
   reposts: <Repeat2 size={15} />,
@@ -84,14 +86,14 @@ export default function NotificationsPage() {
     if (readFilter === 'read') list = list.filter((n) => n.read)
     if (category !== 'all') {
       const cat = CATEGORIES.find((c) => c.id === category)
-      if (cat) list = list.filter(cat.match)
+      if (cat) list = list.filter((n) => cat.match(n, state.users))
     }
     // Muted categories are hidden from the inbox (they stay in history counts).
     return list.filter((n) => {
-      const cat = CATEGORIES.find((c) => c.match(n))
+      const cat = CATEGORIES.find((c) => c.match(n, state.users))
       return !cat || !muted.includes(cat.id)
     })
-  }, [mine, readFilter, category, muted])
+  }, [mine, readFilter, category, muted, state.users])
 
   const groups = useMemo(() => {
     const out: { label: string; items: MuskNotification[] }[] = []
@@ -104,7 +106,7 @@ export default function NotificationsPage() {
     return out
   }, [visible])
 
-  const countFor = (id: CategoryId) => mine.filter(CATEGORIES.find((c) => c.id === id)!.match).length
+  const countFor = (id: CategoryId) => mine.filter((n) => CATEGORIES.find((c) => c.id === id)!.match(n, state.users)).length
 
   const handleOpen = (n: MuskNotification) => {
     if (!n.read) markNotificationRead(n.id)

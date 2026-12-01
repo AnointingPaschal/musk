@@ -367,7 +367,7 @@ export default function MomentsPage() {
                           <p className="flex items-center gap-1 truncate text-sm font-semibold">{author.displayName}{author.verified && <VerifiedBadge size={12} />}</p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">{timeAgo(m.createdAt)}</p>
                         </div>
-                        <Badge tone={m.audience === 'close' ? 'rose' : m.audience === 'followers' ? 'slate' : 'violet'}>{AUDIENCE_LABELS[m.audience]}</Badge>
+                        <Badge tone={m.audience === 'close' ? 'rose' : m.audience === 'followers' ? 'slate' : 'royal'}>{AUDIENCE_LABELS[m.audience]}</Badge>
                       </div>
                       {m.imageUrl && m.text && <p className="mt-2 line-clamp-2 text-sm">{m.text}</p>}
                       <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -411,7 +411,7 @@ export default function MomentsPage() {
                 <p className="flex items-center gap-1 text-sm font-bold">{currentAuthor.displayName}{currentAuthor.verified && <VerifiedBadge />}</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">{timeAgo(current.createdAt)} · {expiryText(current.expiresAt, now)}</p>
               </div>
-              <Badge tone={current.audience === 'close' ? 'rose' : current.audience === 'followers' ? 'slate' : 'violet'}>{AUDIENCE_LABELS[current.audience]}</Badge>
+              <Badge tone={current.audience === 'close' ? 'rose' : current.audience === 'followers' ? 'slate' : 'royal'}>{AUDIENCE_LABELS[current.audience]}</Badge>
             </div>
             <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-navy-700" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Moment lifetime">
               <div className="h-full rounded-full bg-royal transition-[width] duration-1000" style={{ width: `${progress * 100}%` }} />

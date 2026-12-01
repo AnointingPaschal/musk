@@ -22,7 +22,11 @@ export const PLAN_AI_CREDITS: Record<string, number> = { 'plan-free': 0, 'plan-p
 // Old persisted state lacks the fields added later. Merge the seed defaults
 // for any missing array/object field so an old localStorage copy never
 // crashes the app — stored data always wins where it exists.
-const ACCENT_MIGRATION: Record<string, AppState['settings']['accent']> = { violet: 'navy', cyan: 'royal', rose: 'slate' }
+// Old accent values ('violet' | 'cyan' | 'rose') were removed from the
+// design system in favour of the navy/royal/slate set — see the Badge
+// tone rename ('violet' -> 'royal', 'cyan' -> 'lightblue'). Any stored
+// state still carrying an old accent value falls through to 'navy'
+// below instead of being migrated through a lookup table.
 
 function mergeWithSeed(parsed: Partial<AppState>): AppState {
   const seed = buildSeed()
@@ -38,9 +42,10 @@ function mergeWithSeed(parsed: Partial<AppState>): AppState {
   merged.featureFlags = { ...seed.featureFlags, ...(parsed.featureFlags ?? {}) }
   merged.quietHours = { ...seed.quietHours, ...(parsed.quietHours ?? {}) }
   merged.ai = { ...seed.ai, ...(parsed.ai ?? {}) }
-  // Migrate the old accent values ('violet' | 'cyan' | 'rose') to the new set.
+  // Only the current accent values are valid; anything else (including
+  // the removed 'violet' | 'cyan' | 'rose' values) falls back to 'navy'.
   const accent = (parsed.settings as { accent?: string } | undefined)?.accent
-  merged.settings.accent = accent === 'navy' || accent === 'royal' || accent === 'slate' ? accent : ACCENT_MIGRATION[accent ?? ''] ?? 'navy'
+  merged.settings.accent = accent === 'navy' || accent === 'royal' || accent === 'slate' ? accent : 'navy'
   if (merged.settings.theme !== 'dark' && merged.settings.theme !== 'light') merged.settings.theme = seed.settings.theme
   // Old users lack the new privacy fields — fill them from the seed defaults.
   const defaultPrivacy = seed.users[0]?.privacy

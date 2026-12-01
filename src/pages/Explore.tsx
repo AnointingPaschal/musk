@@ -109,7 +109,7 @@ export default function ExplorePage() {
           <div className="flex flex-wrap gap-2">
             {hashtags.map(([tag, count]) => (
               <Link key={tag} to={`/search?q=${encodeURIComponent(`#${tag}`)}`}>
-                <Badge tone="violet" className="px-3 py-1.5 text-sm">#{tag} · {count} {count === 1 ? 'post' : 'posts'}</Badge>
+                <Badge tone="royal" className="px-3 py-1.5 text-sm">#{tag} · {count} {count === 1 ? 'post' : 'posts'}</Badge>
               </Link>
             ))}
           </div>

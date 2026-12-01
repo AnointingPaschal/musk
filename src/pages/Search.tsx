@@ -7,7 +7,7 @@ import {
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, PageHeader, Skeleton } from '../components/ui'
 import { useStore } from '../lib/store'
 import { useSearchResults } from '../lib/queries'
-import { timeAgo } from '../lib/utils'
+import { extractHashtags, timeAgo } from '../lib/utils'
 import type { User } from '../lib/types'
 
 type Tab = 'all' | 'people' | 'posts' | 'communities' | 'articles' | 'events' | 'businesses'
@@ -89,8 +89,11 @@ export default function SearchPage() {
       .forEach((c) => out.push({ label: c.name, kind: 'Community', value: c.name }))
     state.articles.filter((a) => a.title.toLowerCase().includes(q)).slice(0, 3)
       .forEach((a) => out.push({ label: a.title, kind: 'Article', value: a.title }))
+    // Hashtag suggestions use the shared extractor (src/lib/utils.ts) —
+    // the same one getTrendingHashtags in src/lib/trending.ts uses, so
+    // suggestions, Search results, Explore and the Layout rail agree.
     const tags = new Set<string>()
-    state.posts.forEach((p) => { for (const m of p.text.matchAll(/#([\p{L}\p{N}_-]+)/gu)) tags.add(m[1].toLowerCase()) })
+    state.posts.forEach((p) => { for (const t of extractHashtags(p.text)) tags.add(t) })
     ;[...tags].filter((t) => t.includes(q.replace(/^#/, ''))).slice(0, 3)
       .forEach((t) => out.push({ label: `#${t}`, kind: 'Hashtag', value: `#${t}` }))
     return out.slice(0, 8)
@@ -268,7 +271,7 @@ export default function SearchPage() {
                 <section>
                   <h2 className="mb-3 flex items-center gap-2 text-sm font-bold"><Hash size={16} className="text-royal" /> Hashtags</h2>
                   <div className="flex flex-wrap gap-2">
-                    {results.hashtags.map((t) => <Badge key={t} tone="violet" className="px-3 py-1.5 text-sm">#{t}</Badge>)}
+                    {results.hashtags.map((t) => <Badge key={t} tone="royal" className="px-3 py-1.5 text-sm">#{t}</Badge>)}
                   </div>
                 </section>
               )}

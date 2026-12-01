@@ -630,7 +630,7 @@ export default function ChatPage() {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {selected.memberIds.map((id) => {
                   const u = users.find((x) => x.id === id)
-                  return u ? <Badge key={id} tone={id === meId ? 'violet' : 'slate'}>{u.displayName}{id === meId ? ' (you)' : ''}</Badge> : null
+                  return u ? <Badge key={id} tone={id === meId ? 'royal' : 'slate'}>{u.displayName}{id === meId ? ' (you)' : ''}</Badge> : null
                 })}
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -808,7 +808,7 @@ export default function ChatPage() {
             placeholder={recording ? `Recording… ${recSeconds}s — tap mic to stop` : 'Type a message…'}
             aria-label="Type a message"
             rows={1}
-            className="max-h-28 flex-1 resize-none rounded-2xl border border-border bg-white px-3.5 py-2.5 text-sm dark:border-navy-700 dark:bg-navy-800 dark:text-slate-100"
+            className="max-h-28 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-white px-3.5 py-2.5 text-sm dark:border-navy-700 dark:bg-navy-800 dark:text-slate-100"
           />
           <button aria-label={recording ? 'Stop recording voice note' : 'Record voice note'} title="Voice note" onClick={toggleRecording} className={cx('rounded-full p-2.5', recording ? 'animate-pulse bg-rose-600 text-white' : 'text-slate-500 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800')}>
             <Mic size={19} />

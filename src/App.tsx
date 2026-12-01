@@ -30,6 +30,19 @@ import NotificationsPage from './pages/Notifications'
 import SettingsPage from './pages/Settings'
 import ProfilePage from './pages/Profile'
 import AdminPage from './pages/Admin'
+import GroupsPage from './pages/Groups'
+import WatchPage from './pages/Watch'
+import AudioPage from './pages/Audio'
+import CalendarPage from './pages/Calendar'
+import MarketplacePage from './pages/Marketplace'
+import JobsPage from './pages/Jobs'
+import LearningPage from './pages/Learning'
+import FilesPage from './pages/Files'
+import NotesPage from './pages/Notes'
+import TasksPage from './pages/Tasks'
+import TrendingPage from './pages/Trending'
+import PeoplePage from './pages/People'
+import { ModulesProvider } from './lib/modules'
 import { EmptyState } from './components/ui'
 import { ShieldAlert, Compass } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -90,6 +103,7 @@ function NotFound() {
 
 export default function App() {
   return (
+    <ModulesProvider>
     <Routes>
       {/* Public */}
       <Route path="/" element={<HomeRoute />} />
@@ -146,6 +160,19 @@ export default function App() {
         <Route path="/workspace" element={<WorkspacePage />} />
         <Route path="/workspace/:id" element={<WorkspacePage />} />
         <Route path="/ai" element={<AIPage />} />
+        <Route path="/groups" element={<GroupsPage />} />
+        <Route path="/groups/:id" element={<GroupsPage />} />
+        <Route path="/watch" element={<WatchPage />} />
+        <Route path="/audio" element={<AudioPage />} />
+        <Route path="/calendar" element={<CalendarPage />} />
+        <Route path="/marketplace" element={<MarketplacePage />} />
+        <Route path="/jobs" element={<JobsPage />} />
+        <Route path="/learning" element={<LearningPage />} />
+        <Route path="/files" element={<FilesPage />} />
+        <Route path="/notes" element={<NotesPage />} />
+        <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/trending" element={<TrendingPage />} />
+        <Route path="/people" element={<PeoplePage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/profile/:username" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
@@ -158,5 +185,6 @@ export default function App() {
 
       <Route path="*" element={<NotFound />} />
     </Routes>
+    </ModulesProvider>
   )
 }

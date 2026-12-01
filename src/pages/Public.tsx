@@ -193,7 +193,7 @@ function PricingPage() {
           const isPro = p.name.toLowerCase() === 'pro'
           return (
             <Card key={p.id} className={isPro ? 'border-2 border-navy-900 p-6 dark:border-royal' : 'p-6'}>
-              {isPro && <Badge tone="violet" className="mb-3">Most popular</Badge>}
+              {isPro && <Badge tone="royal" className="mb-3">Most popular</Badge>}
               <h3 className="text-lg font-bold">{p.name}</h3>
               <p className="mt-2 text-3xl font-extrabold">${p.priceMonthly}<span className="text-sm font-normal text-textgrey dark:text-slate-400"> / month</span></p>
               <ul className="mt-5 space-y-2.5">

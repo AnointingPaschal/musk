@@ -1,53 +1,86 @@
 /**
  * TanStack Query hooks — the read path for the main data screens.
  *
- * Each hook's queryFn is one of the async demo wrappers in `./api.ts`
- * (`demoFetchFeed` / `demoSearch` / `demoFetchNotifications`), which read
- * a snapshot of the context store state. The query key carries a cheap
- * signature of the underlying collections, so any context-store mutation
- * (a new post, a like, a notification marked read) changes the key and
- * the query refetches — reads stay in sync with writes without the pages
- * reading the store synchronously.
+ * Live-first with an honest demo fallback:
+ * - When `apiStatus` is 'live' (a Worker URL is configured and /health
+ *   answered), the queryFn calls the real `api.*` client in `./api.ts`
+ *   and unwraps its paginated `{ data }` envelope.
+ * - On ANY ApiError / network failure from a live call, the hook falls
+ *   back to the demo wrapper over the local store AND flips `apiStatus`
+ *   to 'offline', so the Layout pill and Settings say the API is
+ *   unreachable instead of pretending live data is live.
+ * - When `apiStatus` is 'demo' (no Worker URL configured), 'offline'
+ *   (a previous probe/call failed) or 'unknown' (not probed yet), the
+ *   demo wrappers are used directly — demo accounts work fully offline.
  *
- * `placeholderData: (prev) => prev` keeps the previous list on screen
- * while a refetch is in flight, so a like never flashes the feed back
- * to skeletons. Loading / error states come straight from the query
- * (`isPending`, `isError`, `error`, `refetch`).
- *
- * When the live Worker serves these reads, swap the queryFn for the
- * matching `api.*` call in `./api.ts` and drop the signature from the
- * key — the pages using these hooks do not change.
+ * The query key carries `apiStatus`, so a live→offline flip refetches
+ * through the demo path, and a Retest that restores 'live' refetches
+ * through the API again. `placeholderData: (prev) => prev` keeps the
+ * previous list on screen while a refetch is in flight, so a like never
+ * flashes the feed back to skeletons.
  */
 
 import { useQuery } from '@tanstack/react-query'
 import { useStore } from './store'
-import { demoFetchFeed, demoFetchNotifications, demoSearch } from './api'
+import { useUiStore } from './uiStore'
+import {
+  api,
+  demoFetchArticles,
+  demoFetchCommunities,
+  demoFetchEvents,
+  demoFetchFeed,
+  demoFetchNotifications,
+  demoSearch,
+} from './api'
 import type { FeedQueryOptions, SearchQueryFilters } from './api'
 import type { SearchResponse } from '../../worker/src/contracts'
-import type { Post, MuskNotification } from './types'
+import type { Article, Community, MuskEvent, MuskNotification, Post } from './types'
 
 /** Cheap change signature for the post list: id + counts that mutations touch. */
 function postsSignature(posts: Post[]): string {
   return posts.map((p) => `${p.id}:${p.likes.length}:${p.comments.length}:${p.reposts.length}`).join('|')
 }
 
+/**
+ * Run a live call when the API is live; on any failure, mark the API
+ * offline and return the demo result instead. Never throws for a
+ * transport failure — the pages keep working on demo data.
+ */
+async function liveOrDemo<T>(live: () => Promise<T>, demo: () => Promise<T>): Promise<T> {
+  const status = useUiStore.getState().apiStatus
+  if (status !== 'live') return demo()
+  try {
+    return await live()
+  } catch {
+    useUiStore.getState().setApiStatus('offline')
+    return demo()
+  }
+}
+
 export type FeedTab = NonNullable<FeedQueryOptions['tab']>
 
 export function useFeedPosts(opts: { tab?: FeedTab; q?: string } = {}) {
   const { state, me } = useStore()
+  const apiStatus = useUiStore((s) => s.apiStatus)
   return useQuery({
-    queryKey: ['feed', opts.tab ?? 'foryou', opts.q ?? '', postsSignature(state.posts)],
-    queryFn: () => demoFetchFeed(state, { tab: opts.tab, q: opts.q, meId: me?.id ?? null }),
+    queryKey: ['feed', apiStatus, opts.tab ?? 'foryou', opts.q ?? '', postsSignature(state.posts)],
+    queryFn: () =>
+      liveOrDemo(
+        async () => (await api.feed.list({ tab: opts.tab, q: opts.q })).data,
+        () => demoFetchFeed(state, { tab: opts.tab, q: opts.q, meId: me?.id ?? null }),
+      ),
     placeholderData: (prev: Post[] | undefined) => prev,
   })
 }
 
 export function useSearchResults(query: string, filters: SearchQueryFilters = {}) {
   const { state } = useStore()
+  const apiStatus = useUiStore((s) => s.apiStatus)
   const trimmed = query.trim()
   return useQuery<SearchResponse>({
     queryKey: [
       'search',
+      apiStatus,
       trimmed,
       filters.date ?? 'any',
       filters.sort ?? 'relevance',
@@ -62,7 +95,19 @@ export function useSearchResults(query: string, filters: SearchQueryFilters = {}
       state.events.length,
       state.businesses.length,
     ],
-    queryFn: () => demoSearch(state, trimmed, filters),
+    queryFn: () =>
+      liveOrDemo(
+        () =>
+          api.search({
+            q: trimmed,
+            date: filters.date,
+            sort: filters.sort,
+            media: filters.media,
+            authorId: filters.authorId,
+            communityId: filters.communityId,
+          }),
+        () => demoSearch(state, trimmed, filters),
+      ),
     enabled: trimmed.length > 0,
     placeholderData: (prev: SearchResponse | undefined) => prev,
   })
@@ -70,15 +115,63 @@ export function useSearchResults(query: string, filters: SearchQueryFilters = {}
 
 export function useNotifications() {
   const { state, me } = useStore()
+  const apiStatus = useUiStore((s) => s.apiStatus)
   const userId = me?.id ?? null
   return useQuery<MuskNotification[]>({
     queryKey: [
       'notifications',
+      apiStatus,
       userId,
       state.notifications.map((n) => `${n.id}:${n.read ? 1 : 0}`).join('|'),
     ],
-    queryFn: () => demoFetchNotifications(state, userId),
+    queryFn: () =>
+      liveOrDemo(
+        async () => (await api.notifications.list()).data,
+        () => demoFetchNotifications(state, userId),
+      ),
     enabled: userId !== null,
     placeholderData: (prev: MuskNotification[] | undefined) => prev,
+  })
+}
+
+export function useCommunities(q?: string) {
+  const { state } = useStore()
+  const apiStatus = useUiStore((s) => s.apiStatus)
+  return useQuery<Community[]>({
+    queryKey: ['communities', apiStatus, q ?? '', state.communities.map((c) => `${c.id}:${c.members.length}`).join('|')],
+    queryFn: () =>
+      liveOrDemo(
+        async () => (await api.communities.list(q ? { q } : undefined)).data,
+        () => demoFetchCommunities(state, q),
+      ),
+    placeholderData: (prev: Community[] | undefined) => prev,
+  })
+}
+
+export function useArticles(q?: string) {
+  const { state } = useStore()
+  const apiStatus = useUiStore((s) => s.apiStatus)
+  return useQuery<Article[]>({
+    queryKey: ['articles', apiStatus, q ?? '', state.articles.map((a) => `${a.id}:${a.status}:${a.likes.length}`).join('|')],
+    queryFn: () =>
+      liveOrDemo(
+        async () => (await api.articles.list(q ? { q } : undefined)).data,
+        () => demoFetchArticles(state, q),
+      ),
+    placeholderData: (prev: Article[] | undefined) => prev,
+  })
+}
+
+export function useEvents(q?: string) {
+  const { state } = useStore()
+  const apiStatus = useUiStore((s) => s.apiStatus)
+  return useQuery<MuskEvent[]>({
+    queryKey: ['events', apiStatus, q ?? '', state.events.map((e) => `${e.id}:${e.rsvpIds.length}`).join('|')],
+    queryFn: () =>
+      liveOrDemo(
+        async () => (await api.events.list(q ? { q } : undefined)).data,
+        () => demoFetchEvents(state, q),
+      ),
+    placeholderData: (prev: MuskEvent[] | undefined) => prev,
   })
 }

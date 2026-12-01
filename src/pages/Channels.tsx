@@ -126,8 +126,8 @@ export default function ChannelsPage() {
               <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-navy-900 text-white"><Radio size={22} /></span>
               <div>
                 <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold tracking-tight">{channel.name}
-                  <Badge tone={channel.type === 'public' ? 'violet' : 'slate'}>{channel.type === 'public' ? 'Public' : 'Private · subscribers only'}</Badge>
-                  {isOwner && <Badge tone="cyan">You are the admin</Badge>}
+                  <Badge tone={channel.type === 'public' ? 'royal' : 'slate'}>{channel.type === 'public' ? 'Public' : 'Private · subscribers only'}</Badge>
+                  {isOwner && <Badge tone="lightblue">You are the admin</Badge>}
                 </h1>
                 <p className="mt-1 max-w-xl text-sm text-slate-500 dark:text-slate-400">{channel.description}</p>
                 <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
@@ -229,7 +229,7 @@ export default function ChannelsPage() {
                     <div className="flex items-start gap-3">
                       <Avatar user={author} size={40} />
                       <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-center gap-1.5 text-sm"><span className="font-bold">{author?.displayName ?? 'Someone'}</span>{author?.verified && <span className="text-royal">✓</span>}<span className="text-slate-500">· {timeAgo(p.createdAt)}</span><Badge tone="violet">Broadcast</Badge></p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-sm"><span className="font-bold">{author?.displayName ?? 'Someone'}</span>{author?.verified && <span className="text-royal">✓</span>}<span className="text-slate-500">· {timeAgo(p.createdAt)}</span><Badge tone="royal">Broadcast</Badge></p>
                         <p className="mt-1 whitespace-pre-wrap text-[15px] leading-relaxed">{p.text}</p>
                         {p.imageUrl && <img src={p.imageUrl} alt="Broadcast attachment" className="mt-2 max-h-72 w-full rounded-2xl object-cover" />}
                       </div>
@@ -256,7 +256,7 @@ export default function ChannelsPage() {
                       <Avatar user={u} size={40} showOnline />
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 text-sm font-semibold">{u.displayName}{u.verified && <span className="text-royal">✓</span>}
-                          {u.id === channel.ownerId ? <Badge tone="violet">Admin</Badge> : <Badge tone="slate">Viewer</Badge>}
+                          {u.id === channel.ownerId ? <Badge tone="royal">Admin</Badge> : <Badge tone="slate">Viewer</Badge>}
                         </p>
                         <p className="truncate text-xs text-slate-500 dark:text-slate-400">@{u.username}</p>
                       </div>
@@ -349,7 +349,7 @@ export default function ChannelsPage() {
               <Card key={c.id} className="flex flex-col p-5">
                 <div className="flex items-start justify-between gap-2">
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy-900 text-white"><Radio size={18} /></span>
-                  <Badge tone={c.type === 'public' ? 'violet' : 'slate'}>{c.type}</Badge>
+                  <Badge tone={c.type === 'public' ? 'royal' : 'slate'}>{c.type}</Badge>
                 </div>
                 <h2 className="mt-3 text-base font-bold">{c.name}</h2>
                 <p className="mt-1 line-clamp-2 min-h-[2.5rem] text-sm text-slate-500 dark:text-slate-400">{c.description}</p>

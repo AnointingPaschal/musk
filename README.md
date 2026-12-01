@@ -1,5 +1,7 @@
 # MUSK
 
+[![CI](https://github.com/AnointingPaschal/musk/actions/workflows/ci.yml/badge.svg)](https://github.com/AnointingPaschal/musk/actions/workflows/ci.yml)
+
 MUSK is a premium communication + social app: messaging, a social feed,
 communities, live audio/video rooms, moments, a team workspace, business
 pages, calls, and an admin portal — in one product.
@@ -18,8 +20,8 @@ Live site: https://musk-6gh.pages.dev/ — Cloudflare Pages, GitHub-connected
 | Layer | Technology |
 | --- | --- |
 | Frontend | Vite + React 18 + TypeScript + Tailwind CSS 3 + react-router-dom 6 + lucide-react |
-| API | Cloudflare Worker, plain `fetch` handler, zero dependencies (`worker/src/index.ts` + `worker/src/rooms.ts` Durable Object) |
-| Database | PostgreSQL 14+ (`db/schema.sql`, versioned in `db/migrations/`), via Hyperdrive in production (binding `HYPERDRIVE`, see below) |
+| API | Cloudflare Worker, plain `fetch` handler, zero dependencies (`worker/src/index.ts` + `worker/src/db.ts` D1 store + `worker/src/rooms.ts` Durable Object + `worker/src/push.ts` Web Push) |
+| Database | Cloudflare D1 (SQLite, binding `MUSK_DB`, database `musk-db`) — the live store; schema + seed are created on first request by `worker/src/db.ts`. PostgreSQL (`db/schema.sql`, via Hyperdrive) remains the long-term schema reference. |
 | Media storage | Cloudflare R2 (bucket `musk-media`, binding `MUSK_MEDIA`) |
 | Live rooms | Cloudflare Durable Objects (`RoomDurableObject`, binding `MUSK_ROOMS`) |
 | Background jobs | Cloudflare Queues (`musk-jobs`, binding `MUSK_JOBS`) |
@@ -56,7 +58,10 @@ musk/
     ├── tsconfig.json         # Strict TS config for the Worker
     └── src/
         ├── index.ts          # Cloudflare Worker API (zero dependencies)
-        └── rooms.ts          # Live-room Durable Object (WebSocket rooms)
+        ├── db.ts             # D1 store (SQLite) + in-memory fallback
+        ├── rooms.ts          # Live-room Durable Object (WebSocket rooms)
+        ├── signalling.ts     # Live-room signalling validation
+        └── push.ts           # Web Push storage + RFC 8291 delivery
 ```
 
 ## Local development
@@ -71,6 +76,30 @@ npm run preview    # Preview the production build locally on port 4173
 The frontend runs entirely on demo data stored locally in the browser. The
 Worker in `worker/` is the API contract for the production backend; it is
 not required to run the frontend demo.
+
+### Connection status
+
+The frontend currently reads demo data locally: the TanStack Query hooks
+in `src/lib/queries.ts` use the `demoFetch*` wrappers over the local store,
+so the app works with no server at all. The typed API client
+(`src/lib/api.ts`) points at `VITE_API_URL` when it is set, and falls back
+to same-origin `/api/...` when it is unset — there is no hardcoded
+localhost URL. Until the live Worker is wired in, setting `VITE_API_URL`
+does not switch the app to live data: reads stay on demo data, and a
+`VITE_API_URL` that points at an unreachable Worker simply means live
+calls fail while the demo data keeps showing. No live-connection indicator
+exists in Settings in the files read this round — a Settings → Connection
+indicator is in progress, so verify it exists before relying on it.
+
+### CI
+
+Every push and pull request to `main` runs the CI workflow
+(`.github/workflows/ci.yml`): Node 20, `npm ci`, `npm test`,
+`npm run build`, and the Worker typecheck
+(`npx tsc -p worker/tsconfig.json --noEmit`). No deploy step and no
+secrets are involved. The badge at the top of this file reflects the
+latest run on `main`; no CI run has been observed yet from this repo copy,
+so the badge is unproven until the first run goes green.
 
 ### Demo accounts (demo-only)
 
@@ -231,6 +260,26 @@ and the change is also reflected in `db/schema.sql` so a fresh install
 stays equivalent to a migrated one. Never edit `001_initial.sql` after it
 has been applied to a shared database — write a new migration instead.
 
+### D1 setup (alternative to Postgres)
+
+`worker/src/index.ts` names Cloudflare D1 as an alternative database for
+the Worker. To use it:
+
+```bash
+npx wrangler d1 create musk-db
+# ^ copy the returned database id into wrangler.toml under [[d1_databases]]
+#   (binding name MUSK_DB — no such block exists in wrangler.toml yet),
+#   then deploy:
+npx wrangler deploy
+```
+
+Caveat, stated plainly: `db/schema.sql` is written for PostgreSQL
+(`pgcrypto`, `citext`, Postgres-specific syntax) and does **not** apply
+to D1's SQLite as-is. A SQLite-adapted migration for D1 has not been
+written yet, and the Worker has no D1 queries — D1 is a documented option,
+not a wired store. Until that migration and wiring exist, Postgres via
+Hyperdrive (above) is the only database path with a schema.
+
 ## Worker deploy (API)
 
 The Worker is a zero-dependency TypeScript `fetch` handler. It provides
@@ -250,10 +299,46 @@ Routes: `GET /health`, `GET /api/docs`, `GET /api/feed`,
 `GET /api/media`, `POST /api/media` (metadata only — no real R2 upload in
 the Worker stub), `GET /api/admin/overview`, `GET /api/admin/users`,
 `GET /api/admin/reports`, `POST /api/admin/announcements`,
-`GET /api/admin/audit-log`. Unknown routes return `404` JSON. List
-endpoints accept `?page&limit` (max `limit` 100) and return
-`{ ok: true, data, page, limit }`. All writes are validated (lengths,
+`GET /api/admin/audit-log`, `POST /api/push/subscriptions`,
+`POST /api/push/send` (admin only; `501` until `VAPID_PRIVATE_KEY` is
+set). Unknown routes return `404` JSON. List endpoints accept
+`?page&limit` (max `limit` 100) and return
+`{ ok: true, data, page, limit, total }`. All writes are validated (lengths,
 ISO dates, https redirect URIs, known scopes, media kind/size).
+
+### D1 persistence (Cloudflare SQLite)
+
+The Worker persists posts, messages, conversations, notifications,
+communities, articles, events, tickets (+ replies), push subscriptions
+and the audit log in D1 (`worker/src/db.ts`, binding `MUSK_DB`). On the
+first request it runs `CREATE TABLE IF NOT EXISTS` for every table and,
+when the posts table is empty, seeds 6 sample posts (hashtags
+`#Photography` `#DesignSystems` `#Music` `#AI` `#Product`), 3
+communities, 2 articles and 2 events — so `GET /api/v1/feed` returns
+real rows immediately after deploy. No migration files are needed for
+D1. `GET /api/admin/overview` counts real D1 rows (users = distinct
+authors/senders/ticket owners, posts, open tickets, communities);
+`/api/admin/users` derives users from real activity and
+`/api/admin/reports` honestly returns an empty list (no reports table
+yet). `POST /api/admin/announcements` writes a row to `audit_log`.
+If the `MUSK_DB` binding is absent the Worker uses a module-level
+in-memory store with the same interface and logs
+`MUSK_DB binding absent — using in-memory fallback (data will not persist)`;
+it never crashes and never pretends that data persists.
+
+```bash
+# From the repo root. Requires Wrangler (npx wrangler) and a Cloudflare login.
+
+# One-time D1 setup — run in this order:
+npx wrangler d1 create musk-db
+# ^ copy the returned database id into wrangler.toml ([[d1_databases]]
+#   database_id), replacing REPLACE_WITH_D1_ID. Do NOT invent an id.
+# No migrations to apply: the schema is created on first request via
+# ensureSchema — `wrangler d1 migrations apply` is not needed.
+
+# Deploy the Worker (also applies the Durable Object migration, tag "v1"):
+npx wrangler deploy
+```
 
 ### API versioning
 
@@ -271,11 +356,20 @@ added once (under `/api/...`) — the `/api/v1/...` mirror is automatic.
 `RoomDurableObject` (`worker/src/rooms.ts`, binding `MUSK_ROOMS`) via
 `idFromName(roomId)` — one object instance per room. A WebSocket upgrade
 returns `101` and joins the room; a plain `GET` returns a presence
-snapshot `{ ok: true, room, connections }`. Client frames are JSON text:
+snapshot `{ ok: true, room, connections, peers }`. Client frames are JSON text,
+validated by `validateSignallingMessage` in `worker/src/signalling.ts`:
 `{ "type": "ping" }` → `pong` (sender only),
 `{ "type": "message", "text": "..." }` (1–5000 chars) → broadcast to all
-connected sockets, anything else → `{ "type": "error", ... }` (sender
-only). Join/leave broadcasts `{ "type": "presence", "room", "connections" }`.
+connected sockets, `{ "type": "join", "peerId", "name" }` → the joiner
+gets `{ "type": "joined", "room", "connections", "peers" }` and everyone
+else gets a `{ "type": "presence", ... }` broadcast,
+`{ "type": "offer" | "answer", "to", "from", "sdp" }` and
+`{ "type": "ice-candidate", "to", "from", "candidate" }` are relayed to
+the socket whose `peerId` matches `to` (sender gets
+`{ "type": "error", "error": "Peer not in room." }` when it does not),
+`{ "type": "leave", "peerId" }` removes the peer and broadcasts
+presence, anything else → `{ "type": "error", ... }` (sender only).
+Join/leave/close broadcasts `{ "type": "presence", "room", "connections", "peers" }`.
 Rooms are public to join; if they ever become members-only, enforce the
 session in the Worker route before forwarding. Messages are not persisted
 by the object — append chat lines to `live_room_messages` from the Worker
@@ -295,6 +389,25 @@ producer cannot poison the queue. The queue must exist before deploy
 fan-out, R2 post-upload steps) goes in the `queue()` handler — see the
 comments there.
 
+### Push notifications (Web Push)
+
+Subscriptions are stored in D1 (`push_subscriptions`) via
+`POST /api/push/subscriptions` (auth required; `endpoint` must be
+`https://`, `p256dh` a 65-byte uncompressed P-256 key, `auth` 16 bytes,
+both base64url). `POST /api/v1/push/send` (admin only,
+`{ userId?, title, body }`) delivers with real RFC 8291 `aes128gcm`
+encryption (ECDH P-256 + HKDF + AES-128-GCM) and a VAPID JWT signed
+ES256 (`worker/src/push.ts`, Web Crypto only), and returns
+`{ ok, sent, failed, errors[] }` counted from the actual delivery
+attempts — it never claims a delivery that failed. Without
+`VAPID_PRIVATE_KEY` it returns `501` (`Push delivery not configured —
+set VAPID_PRIVATE_KEY.`); `VAPID_PUBLIC_KEY` is optional and is derived
+from the private key when missing. Set both with
+`wrangler secret put VAPID_PRIVATE_KEY` / `VAPID_PUBLIC_KEY` (the
+public key is also the `VITE_VAPID_PUBLIC_KEY` value the frontend uses
+to subscribe). The encryption round-trip is covered by
+`tests/push.test.ts`.
+
 ### Hyperdrive (Postgres) and DATABASE_URL
 
 `DATABASE_URL` is the PostgreSQL connection string: it is used to create
@@ -303,9 +416,9 @@ a Worker secret the code reads at runtime in production. Production reads
 go through the Hyperdrive binding `HYPERDRIVE` (`env.HYPERDRIVE` in
 `worker/src/index.ts`, currently optional). The binding is commented out
 in `wrangler.toml` until a real config exists — create it, paste the
-returned id, uncomment the block, redeploy. Until then the Worker still
-returns sample-shaped data and does not query Postgres (see the
-production-wiring comment at the top of `worker/src/index.ts`).
+returned id, uncomment the block, redeploy. Until then the Worker
+persists to D1 (see [D1 persistence](#d1-persistence-cloudflare-sqlite)
+above), not Postgres.
 
 ```bash
 # From the repo root. Requires Wrangler (npx wrangler) and a Cloudflare login.
@@ -313,6 +426,10 @@ production-wiring comment at the top of `worker/src/index.ts`).
 # One-time setup — run in this order:
 npx wrangler r2 bucket create musk-media
 npx wrangler queues create musk-jobs
+npx wrangler d1 create musk-db
+# ^ copy the returned D1 database id into wrangler.toml ([[d1_databases]]
+#   database_id), replacing REPLACE_WITH_D1_ID. Do NOT invent an id.
+#   No D1 migrations to apply — schema is created on first request.
 npx wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"
 # ^ copy the returned Hyperdrive id into wrangler.toml ([[hyperdrive]] id),
 #   uncomment that block, then deploy. Do NOT invent an id.
@@ -423,7 +540,11 @@ If the setup token is lost or leaked, rotate it with
 | `DEMO_MODE` | Worker var | No | `"false"` in production |
 | `MUSK_JOBS_QUEUE` | Var | No | `musk-jobs` (Queue name; binding `MUSK_JOBS`) |
 | `HYPERDRIVE_ID` | Deploy tooling | For Hyperdrive | Placeholder `REPLACE_WITH_HYPERDRIVE_ID` until created — paste the real id into `wrangler.toml`, never invent one |
-| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Secrets | For push | Only if push is enabled |
+| `MUSK_DB` | D1 binding, database `musk-db` — create first: `wrangler d1 create musk-db`, then paste the real id into `wrangler.toml` |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Secrets | For push | Only if push is enabled; private key is the base64url P-256 scalar, public key optional (derived from private when missing). Frontend also needs `VITE_VAPID_PUBLIC_KEY` (same public value) |
+| `VITE_API_URL` | Pages var | Frontend | Deployed Worker URL (e.g. `https://musk-api.<subdomain>.workers.dev`); unset = same-origin `/api` |
+| `VITE_API_URL` | Pages env | No | Worker base URL for the frontend client, e.g. `https://musk-api.<subdomain>.workers.dev` (placeholder only — no real Worker URL exists yet). Unset → same-origin `/api/...`. Public-safe; it is only a URL, never a secret |
+| `VITE_VAPID_PUBLIC_KEY` | Pages env | For push | Public VAPID key for Web Push (same value as `VAPID_PUBLIC_KEY`; public-safe). The private key (`VAPID_PRIVATE_KEY`) is a Worker secret only and must never appear here |
 
 Copy `.env.example` to `.env` for local values. Never commit a real
 `.env` — it is gitignored.
@@ -443,9 +564,12 @@ Copy `.env.example` to `.env` for local values. Never commit a real
   (Durable Object WebSockets via `GET /api/v1/live/:id/ws` — see
   [Live rooms](#live-rooms-durable-objects)), but message/notification
   fan-out still needs the database wiring + queue consumers.
-- The Worker returns sample-shaped (empty) lists until it is wired to the
-  database — see the production-wiring comment at the top of
-  `worker/src/index.ts`.
+- The Worker persists to D1 and seeds sample content on first use —
+  `GET /api/v1/feed` returns real rows after deploy. Without the
+  `MUSK_DB` binding it falls back to in-memory data that does not
+  survive a redeploy (and logs that fact). Auth is still demo-only
+  (`demo-session` with `DEMO_MODE="true"`); production JWT sessions are
+  not wired yet.
 - Subscriptions exist as data only; no payment provider is integrated.
 
 ## Troubleshooting

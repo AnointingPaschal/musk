@@ -9,20 +9,32 @@ import { useStore } from '../lib/store'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, PageHeader } from '../components/ui'
 import { cx, formatDuration, timeAgo } from '../lib/utils'
 import type { User } from '../lib/types'
+import { API_BASE_URL } from '../lib/api'
+import {
+  adHocGroupRoomCode,
+  buildAnswerMessage,
+  buildIceMessage,
+  buildJoinMessage,
+  buildLeaveMessage,
+  buildOfferMessage,
+  callRoomCode,
+  createAnswer,
+  createOffer,
+  createPeerConnection,
+  getPeerId,
+  parseServerMessage,
+  signallingUrl,
+  type SignallingPeer,
+} from '../lib/calls'
 
 interface ActiveCall { peerId: string; kind: 'audio' | 'video'; startedAt: number; participantIds: string[] }
 interface Incoming { peerId: string; kind: 'audio' | 'video' }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#']
 
-function connectionQuality(): string {
-  const nav = navigator as Navigator & { connection?: { effectiveType?: string; downlink?: number } }
-  const eff = nav.connection?.effectiveType
-  if (!eff) return 'Good — local preview only, no peer connection yet'
-  if (eff === '4g') return 'Excellent (4G)'
-  if (eff === '3g') return 'Fair (3G)'
-  return `Limited (${eff})`
-}
+/** Exact copy shown when the signalling socket cannot be reached. */
+export const SIGNALLING_UNAVAILABLE =
+  'Signalling unavailable — real calls need the deployed Worker. Showing local preview only.'
 
 export default function CallsPage() {
   const { state, me, addCall, pushToast, notify } = useStore()
@@ -42,13 +54,33 @@ export default function CallsPage() {
   const [showGroupPick, setShowGroupPick] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [addParticipantOpen, setAddParticipantOpen] = useState(false)
-  const [quality, setQuality] = useState('Good — local preview only, no peer connection yet')
+  // Real-call state (replaces the old "local preview only" quality text).
+  const [connState, setConnState] = useState<RTCPeerConnectionState | 'idle'>('idle')
+  const [iceState, setIceState] = useState<RTCIceConnectionState | 'idle'>('idle')
+  const [callStatus, setCallStatus] = useState('')
+  const [signallingError, setSignallingError] = useState<string | null>(null)
+  const [remotePeers, setRemotePeers] = useState<SignallingPeer[]>([])
+  const [remoteActive, setRemoteActive] = useState(false)
+  const [roomCode, setRoomCode] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
+  const remoteVideoRef = useRef<HTMLVideoElement>(null)
+  const remoteAudioRef = useRef<HTMLAudioElement>(null)
   const screenRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const screenStreamRef = useRef<MediaStream | null>(null)
   const activeRef = useRef<ActiveCall | null>(null)
   const startedRef = useRef(false)
+  // Real-time session refs (one RTCPeerConnection per remote peer).
+  const wsRef = useRef<WebSocket | null>(null)
+  const pcsRef = useRef(new Map<string, RTCPeerConnection>())
+  const remoteStreamsRef = useRef(new Map<string, MediaStream>())
+  const pendingCandidatesRef = useRef(new Map<string, RTCIceCandidateInit[]>())
+  const offeredToRef = useRef(new Set<string>())
+  const myPeerIdRef = useRef('')
+  const roomRef = useRef('')
+  const wsOpenedRef = useRef(false)
+  const pingTimerRef = useRef<number | null>(null)
+  const primaryPeerRef = useRef<string | null>(null)
 
   const meId = me?.id ?? ''
   const users = state.users.filter((u) => u.id !== meId && u.status === 'active')
@@ -61,7 +93,20 @@ export default function CallsPage() {
   }, [active])
 
   useEffect(() => { activeRef.current = active }, [active])
-  useEffect(() => { if (active) setQuality(connectionQuality()) }, [active])
+
+  // The local/remote <video>/<audio> elements mount only once their
+  // branch renders (camera on, remote media arrived), so re-attach the
+  // stream whenever the element remounts instead of only at call start.
+  useEffect(() => {
+    if (videoRef.current && streamRef.current) videoRef.current.srcObject = streamRef.current
+  }, [cameraOff, active])
+  useEffect(() => {
+    if (!remoteActive) return
+    const stream = [...remoteStreamsRef.current.values()][0]
+    if (!stream) return
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = stream
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream
+  }, [remoteActive, active?.kind])
 
   const stopStream = () => {
     streamRef.current?.getTracks().forEach((tr) => tr.stop())
@@ -71,29 +116,297 @@ export default function CallsPage() {
     setSharing(false)
     if (videoRef.current) videoRef.current.srcObject = null
     if (screenRef.current) screenRef.current.srcObject = null
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null
   }
 
-  useEffect(() => () => stopStream(), [])
+  /* ------------------------------------------------------------ */
+  /* Real-time session: signalling + peer connections              */
+  /* ------------------------------------------------------------ */
+
+  const sendFrame = (frame: unknown) => {
+    const ws = wsRef.current
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(frame))
+    }
+  }
+
+  const closeSession = () => {
+    if (pingTimerRef.current !== null) {
+      window.clearInterval(pingTimerRef.current)
+      pingTimerRef.current = null
+    }
+    if (wsRef.current) {
+      try {
+        if (wsRef.current.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify(buildLeaveMessage(myPeerIdRef.current)))
+        }
+      } catch { /* socket already gone */ }
+      try { wsRef.current.close() } catch { /* already closed */ }
+      wsRef.current = null
+    }
+    pcsRef.current.forEach((pc) => { try { pc.close() } catch { /* already closed */ } })
+    pcsRef.current.clear()
+    remoteStreamsRef.current.clear()
+    pendingCandidatesRef.current.clear()
+    offeredToRef.current.clear()
+    primaryPeerRef.current = null
+    wsOpenedRef.current = false
+    setRemotePeers([])
+    setRemoteActive(false)
+    setConnState('idle')
+    setIceState('idle')
+    setCallStatus('')
+    setRoomCode('')
+  }
+
+  useEffect(() => () => { closeSession(); stopStream() }, [])
+
+  const flushPendingCandidates = (peerId: string) => {
+    const pc = pcsRef.current.get(peerId)
+    const queued = pendingCandidatesRef.current.get(peerId) ?? []
+    pendingCandidatesRef.current.delete(peerId)
+    if (!pc) return
+    for (const candidate of queued) {
+      void pc.addIceCandidate(candidate).catch(() => { /* stale candidate */ })
+    }
+  }
+
+  const ensurePcForPeer = (remotePeerId: string): RTCPeerConnection | null => {
+    const existing = pcsRef.current.get(remotePeerId)
+    if (existing) return existing
+    let pc: RTCPeerConnection
+    try {
+      pc = createPeerConnection({
+        onRemoteStream: (stream) => {
+          remoteStreamsRef.current.set(remotePeerId, stream)
+          if (remoteVideoRef.current) remoteVideoRef.current.srcObject = stream
+          if (remoteAudioRef.current) remoteAudioRef.current.srcObject = stream
+          setRemoteActive(true)
+          setCallStatus('Connected — media flowing')
+        },
+        onIceCandidate: (candidate) => {
+          sendFrame(buildIceMessage(remotePeerId, myPeerIdRef.current, candidate.toJSON()))
+        },
+        onConnectionState: (connectionState, iceConnectionState) => {
+          if (!primaryPeerRef.current) primaryPeerRef.current = remotePeerId
+          if (primaryPeerRef.current === remotePeerId) {
+            setConnState(connectionState)
+            setIceState(iceConnectionState)
+            if (connectionState === 'connected') setCallStatus('Connected — media flowing')
+            else if (connectionState === 'connecting') setCallStatus('Connecting to peer…')
+            else if (connectionState === 'disconnected') setCallStatus('Peer disconnected — waiting to reconnect…')
+            else if (connectionState === 'failed') setCallStatus('Connection failed — this network may need a TURN server (not deployed yet).')
+          }
+        },
+      })
+    } catch {
+      setMediaNotice('WebRTC is not supported in this browser, so no peer connection could be created.')
+      return null
+    }
+    // Add the local tracks (if we have them yet) to this connection.
+    streamRef.current?.getTracks().forEach((track) => {
+      try { pc.addTrack(track, streamRef.current as MediaStream) } catch { /* track already added */ }
+    })
+    pcsRef.current.set(remotePeerId, pc)
+    return pc
+  }
+
+  /** The side with the lexicographically smaller peerId makes the offer — deterministic, no glare. */
+  const maybeOfferToPeers = () => {
+    for (const p of remotePeersRefList()) {
+      if (p.peerId === myPeerIdRef.current) continue
+      if (myPeerIdRef.current >= p.peerId) continue // the other side offers
+      if (offeredToRef.current.has(p.peerId)) continue
+      const pc = ensurePcForPeer(p.peerId)
+      if (!pc) continue
+      offeredToRef.current.add(p.peerId)
+      setCallStatus(`Calling ${peerName(p.peerId)}…`)
+      void createOffer(pc)
+        .then((sdp) => sendFrame(buildOfferMessage(p.peerId, myPeerIdRef.current, sdp)))
+        .catch(() => {
+          offeredToRef.current.delete(p.peerId)
+          setCallStatus('Could not create an offer — see the connection state below.')
+        })
+    }
+  }
+
+  // Peers list as a ref so WebSocket callbacks always see the latest list.
+  const remotePeersRefInternal = useRef<SignallingPeer[]>([])
+  const remotePeersRefList = (): SignallingPeer[] => remotePeersRefInternal.current
+  const setPeers = (peers: SignallingPeer[]) => {
+    remotePeersRefInternal.current = peers
+    setRemotePeers(peers)
+  }
+  const peerName = (peerId: string): string => {
+    const fromRoom = remotePeersRefInternal.current.find((p) => p.peerId === peerId)?.name
+    return fromRoom ?? 'peer'
+  }
+
+  const handleSignalMessage = async (raw: unknown) => {
+    const msg = parseServerMessage(raw)
+    if (!msg) return
+    switch (msg.type) {
+      case 'joined':
+      case 'presence': {
+        const others = (msg.peers ?? []).filter((p) => p.peerId !== myPeerIdRef.current)
+        setPeers(others)
+        if (others.length === 0) {
+          const target = activeRef.current ? peer(activeRef.current.peerId)?.displayName ?? 'peer' : 'peer'
+          setCallStatus(`Waiting for ${target} to join…`)
+        } else {
+          setCallStatus('Peer joined — connecting…')
+          maybeOfferToPeers()
+        }
+        break
+      }
+      case 'offer': {
+        const pc = ensurePcForPeer(msg.from)
+        if (!pc) break
+        // Glare guard: if we already have a local offer outstanding, the
+        // deterministic offerer rule says the other side should not have
+        // offered — ignore the duplicate rather than breaking the session.
+        if (pc.signalingState === 'have-local-offer') break
+        try {
+          const answerSdp = await createAnswer(pc, msg.sdp)
+          flushPendingCandidates(msg.from)
+          sendFrame(buildAnswerMessage(msg.from, myPeerIdRef.current, answerSdp))
+          setCallStatus('Answering…')
+        } catch {
+          setCallStatus('Could not answer the incoming offer.')
+        }
+        break
+      }
+      case 'answer': {
+        const pc = pcsRef.current.get(msg.from)
+        if (!pc) break
+        try {
+          await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp })
+          flushPendingCandidates(msg.from)
+          setCallStatus('Connecting to peer…')
+        } catch {
+          setCallStatus('Could not apply the remote answer.')
+        }
+        break
+      }
+      case 'ice-candidate': {
+        const pc = pcsRef.current.get(msg.from)
+        if (!pc) break
+        if (pc.remoteDescription) {
+          void pc.addIceCandidate(msg.candidate).catch(() => { /* stale candidate */ })
+        } else {
+          const queued = pendingCandidatesRef.current.get(msg.from) ?? []
+          queued.push(msg.candidate)
+          pendingCandidatesRef.current.set(msg.from, queued)
+        }
+        break
+      }
+      case 'error':
+        setCallStatus(`Signalling error: ${msg.error}`)
+        break
+      case 'pong':
+      case 'message':
+        break
+    }
+  }
+
+  const connectSignalling = (room: string) => {
+    const url = signallingUrl(API_BASE_URL || undefined, room)
+    let ws: WebSocket
+    try {
+      ws = new WebSocket(url)
+    } catch {
+      setSignallingError(SIGNALLING_UNAVAILABLE)
+      setCallStatus('Local preview only — signalling could not start.')
+      return
+    }
+    wsRef.current = ws
+    wsOpenedRef.current = false
+    // If the socket never opens (no Worker deployed / same-origin WS 404s),
+    // say so honestly instead of leaving the UI in a fake "calling" state.
+    const openTimeout = window.setTimeout(() => {
+      if (!wsOpenedRef.current && wsRef.current === ws) {
+        try { ws.close() } catch { /* already closed */ }
+        setSignallingError(SIGNALLING_UNAVAILABLE)
+        setCallStatus('Local preview only — signalling did not answer.')
+      }
+    }, 10000)
+    ws.onopen = () => {
+      wsOpenedRef.current = true
+      window.clearTimeout(openTimeout)
+      setSignallingError(null)
+      sendFrame(buildJoinMessage(myPeerIdRef.current, me?.displayName ?? 'MUSK user'))
+      pingTimerRef.current = window.setInterval(() => sendFrame({ type: 'ping' }), 25000)
+    }
+    ws.onmessage = (event) => { void handleSignalMessage(event.data) }
+    ws.onerror = () => {
+      window.clearTimeout(openTimeout)
+      if (!wsOpenedRef.current) {
+        setSignallingError(SIGNALLING_UNAVAILABLE)
+        setCallStatus('Local preview only — signalling is unreachable.')
+      }
+    }
+    ws.onclose = () => {
+      window.clearTimeout(openTimeout)
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current)
+        pingTimerRef.current = null
+      }
+      if (!wsOpenedRef.current) {
+        setSignallingError(SIGNALLING_UNAVAILABLE)
+        setCallStatus('Local preview only — signalling is unreachable.')
+      } else if (activeRef.current) {
+        setConnState('disconnected')
+        setCallStatus('Signalling disconnected — the peer connection may still hold, or the call has ended.')
+      }
+    }
+  }
 
   const startCall = async (peerId: string, kind: 'audio' | 'video', extraIds: string[] = []) => {
     const p = peer(peerId)
     if (!p) return
+    // End any call already in progress first (logged with its real duration).
+    if (activeRef.current) endCall()
+    closeSession()
     setIncoming(null)
     setMediaNotice('')
+    setSignallingError(null)
     setMuted(false); setSpeaker(false); setCameraOff(false)
     const call: ActiveCall = { peerId, kind, startedAt: Date.now(), participantIds: [...new Set([peerId, ...extraIds])] }
     setActive(call)
     setElapsed(0)
+    // Room code: 1:1 rooms are sorted so both sides compute the same room;
+    // ad-hoc groups derive the room from the sorted participant user ids.
+    const isGroup = extraIds.length > 0
+    const room = isGroup
+      ? adHocGroupRoomCode([meId, peerId, ...extraIds])
+      : callRoomCode(meId, peerId)
+    roomRef.current = room
+    setRoomCode(room)
+    myPeerIdRef.current = getPeerId()
+    setCallStatus(isGroup ? 'Starting group call…' : `Calling ${p.displayName}…`)
+    setConnState('new')
+    setIceState('new')
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: kind === 'video' })
       streamRef.current = stream
       if (videoRef.current) videoRef.current.srcObject = stream
+      // If a peer connection was already created (offer arrived early),
+      // attach the fresh local tracks now.
+      pcsRef.current.forEach((pc) => {
+        stream.getTracks().forEach((track) => {
+          try { pc.addTrack(track, stream) } catch { /* already added */ }
+        })
+      })
     } catch (err) {
       const name = err instanceof DOMException ? err.name : ''
       setMediaNotice(name === 'NotAllowedError'
         ? 'Camera/microphone permission denied — the call continues without local media. Allow access in your browser settings to enable your camera and mic.'
         : 'Camera/mic unavailable — continuing without local media. Your call history still works below.')
     }
+    // Signalling is best-effort: the local preview works even when the
+    // Worker is not deployed, and the UI says so instead of faking a call.
+    connectSignalling(room)
     pushToast({ title: extraIds.length > 0 ? `Group ${kind} call started` : kind === 'video' ? `Video call with ${p.displayName}` : `Calling ${p.displayName}`, kind: 'info' })
   }
 
@@ -112,6 +425,7 @@ export default function CallsPage() {
     const call = activeRef.current
     if (!call) return
     const seconds = Math.floor((Date.now() - call.startedAt) / 1000)
+    closeSession()
     stopStream()
     setActive(null); setElapsed(0)
     if (log) {
@@ -188,7 +502,9 @@ export default function CallsPage() {
   const addParticipant = (userId: string) => {
     setActive((prev) => prev ? { ...prev, participantIds: [...new Set([...prev.participantIds, userId])] } : prev)
     setAddParticipantOpen(false)
-    pushToast({ title: `${peer(userId)?.displayName ?? 'Participant'} added to the call`, kind: 'success' })
+    // They join by starting the same group call: same participants compute
+    // the same room code, so no invite push is needed.
+    pushToast({ title: `${peer(userId)?.displayName ?? 'Participant'} added — ask them to start a group call with the same people to join room ${roomRef.current}`, kind: 'success' })
   }
   const removeParticipant = (userId: string) => {
     setActive((prev) => {
@@ -207,6 +523,9 @@ export default function CallsPage() {
 
   const activePeer = active ? peer(active.peerId) : undefined
   const incomingPeer = incoming ? peer(incoming.peerId) : undefined
+  // Real connection quality, from the live RTCPeerConnection — never a fake
+  // "connected" claim. Before any peer connection exists this reads idle.
+  const quality = `Connection: ${connState} · ICE: ${iceState}`
 
   if (!state.featureFlags.calls) {
     return (
@@ -225,7 +544,7 @@ export default function CallsPage() {
         action={
           <div className="flex flex-wrap gap-2">
             <Btn variant="outline" onClick={() => setShowGroupPick((v) => !v)}><UserPlus size={16} /> Group call</Btn>
-            <Btn variant="outline" onClick={simulateIncoming}><PhoneIncoming size={16} /> Simulate incoming call</Btn>
+            <Btn variant="outline" onClick={simulateIncoming}><PhoneIncoming size={16} /> Simulate incoming call (demo)</Btn>
           </div>
         }
       />
@@ -233,7 +552,7 @@ export default function CallsPage() {
       {showGroupPick && !active && (
         <Card className="mb-5 p-5">
           <h2 className="text-base font-bold">Start a group call</h2>
-          <p className="mt-1 text-sm text-textgrey dark:text-slate-400">Pick two or more people. The first person you pick is the main contact; the rest join the same call.</p>
+          <p className="mt-1 text-sm text-textgrey dark:text-slate-400">Pick two or more people. The first person you pick is the main contact; the rest join the same call. Everyone joins the same room — each person starts a group call with the same people to join in.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {users.map((u) => {
               const picked = groupPick.includes(u.id)
@@ -257,7 +576,12 @@ export default function CallsPage() {
             <Avatar user={activePeer} size={96} />
             <h2 className="mt-4 text-xl font-bold tracking-tight">{active.participantIds.length > 1 ? `Group call · ${active.participantIds.length} participants` : activePeer.displayName}</h2>
             <p className="mt-1 text-sm text-slate-300">{active.kind === 'video' ? 'Video call' : 'Voice call'} · {formatDuration(elapsed)}</p>
+            <p className="mt-1 text-sm text-slate-200">{callStatus || 'Starting…'}</p>
             <p className="mt-1 text-xs text-slate-400">Call quality: {quality}</p>
+            {roomCode && <p className="mt-1 text-xs text-slate-500">Room {roomCode}{remotePeers.length > 0 ? ` · ${remotePeers.length} peer${remotePeers.length === 1 ? '' : 's'} in room` : ''}</p>}
+            {signallingError && (
+              <p className="mt-3 max-w-md rounded-xl bg-amber-500/15 px-3 py-2 text-xs text-amber-200">{signallingError}</p>
+            )}
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               {active.participantIds.map((id) => {
                 const u = peer(id)
@@ -280,11 +604,33 @@ export default function CallsPage() {
                 ))}
               </div>
             )}
-            {active.kind === 'video' && !cameraOff && (
-              <video ref={videoRef} autoPlay muted playsInline className="mt-5 h-44 w-full max-w-md rounded-2xl bg-navy-800 object-cover" aria-label="Your camera preview" />
-            )}
-            {active.kind === 'video' && cameraOff && (
-              <div className="mt-5 flex h-44 w-full max-w-md items-center justify-center rounded-2xl bg-navy-800 text-sm text-slate-400"><VideoOff size={20} className="mr-2" /> Camera off</div>
+            {active.kind === 'video' ? (
+              <div className="mt-5 grid w-full max-w-2xl gap-3 sm:grid-cols-2">
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-400">You — {signallingError ? 'Local preview — not connected to anyone' : 'Local preview'}</p>
+                  {!cameraOff ? (
+                    <video ref={videoRef} autoPlay muted playsInline className="h-44 w-full rounded-2xl bg-navy-800 object-cover" aria-label="Your camera preview" />
+                  ) : (
+                    <div className="flex h-44 w-full items-center justify-center rounded-2xl bg-navy-800 text-sm text-slate-400"><VideoOff size={20} className="mr-2" /> Camera off</div>
+                  )}
+                </div>
+                <div>
+                  <p className="mb-1.5 text-xs font-semibold text-slate-400">Remote — {activePeer.displayName}</p>
+                  {remoteActive ? (
+                    <video ref={remoteVideoRef} autoPlay playsInline className="h-44 w-full rounded-2xl bg-navy-800 object-cover" aria-label="Remote video" />
+                  ) : (
+                    <div className="flex h-44 w-full items-center justify-center rounded-2xl bg-navy-800 text-sm text-slate-400">No remote media yet</div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 w-full max-w-md">
+                <p className="mb-1.5 text-xs font-semibold text-slate-400">You — {signallingError ? 'Local preview — not connected to anyone' : 'Local preview'}</p>
+                <audio ref={remoteAudioRef} autoPlay aria-label="Remote audio" />
+                <p className="rounded-2xl bg-navy-800 px-4 py-3 text-sm text-slate-300">
+                  {remoteActive ? 'Remote audio connected — you can hear the other side.' : 'No remote audio yet'}
+                </p>
+              </div>
             )}
             {sharing && (
               <video ref={screenRef} autoPlay muted playsInline className="mt-5 h-44 w-full max-w-md rounded-2xl bg-navy-800 object-cover" aria-label="Screen share preview" />
@@ -318,6 +664,7 @@ export default function CallsPage() {
             <Avatar user={incomingPeer} size={88} className="mx-auto" />
             <h2 className="mt-4 text-lg font-bold">{incomingPeer.displayName}</h2>
             <p className="mt-1 flex items-center justify-center gap-1.5 text-sm text-slate-500"><PhoneIncoming size={15} className="text-success" /> Incoming {incoming.kind} call…</p>
+            <p className="mt-2 text-xs text-slate-400">Demo simulation — not a real incoming call.</p>
             <div className="mt-6 flex justify-center gap-4">
               <button aria-label="Decline call" onClick={declineIncoming} className="flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white hover:bg-rose-700"><PhoneOff size={22} /></button>
               <button aria-label="Accept call" onClick={() => void startCall(incoming.peerId, incoming.kind)} className="flex h-14 w-14 items-center justify-center rounded-full bg-success text-white hover:bg-emerald-600"><Phone size={22} /></button>
@@ -378,7 +725,7 @@ export default function CallsPage() {
               <Phone size={16} /> {selectedContactId ? `Call ${peer(selectedContactId)?.displayName ?? ''}` : 'Call'}
             </Btn>
             {selectedContactId && <p className="mt-2 text-center text-xs text-slate-500">Calling {peer(selectedContactId)?.displayName}{digits ? ` · dialled ${digits}` : ''}</p>}
-            <button onClick={simulateIncoming} className="mt-3 flex w-full items-center justify-center gap-2 text-xs font-semibold text-royal hover:underline"><Shuffle size={13} /> Test an incoming call</button>
+            <button onClick={simulateIncoming} className="mt-3 flex w-full items-center justify-center gap-2 text-xs font-semibold text-royal hover:underline"><Shuffle size={13} /> Test an incoming call (demo simulation)</button>
           </Card>
 
           <Card className="p-4 sm:p-5">
@@ -400,7 +747,7 @@ export default function CallsPage() {
               ))}
               {contacts.length === 0 && <li className="py-4 text-center text-sm text-slate-500">No contacts match that search.</li>}
             </ul>
-            {selectedContactId && <Badge tone="violet" className="mt-3"><Phone size={12} /> Selected: {peer(selectedContactId)?.displayName}</Badge>}
+            {selectedContactId && <Badge tone="royal" className="mt-3"><Phone size={12} /> Selected: {peer(selectedContactId)?.displayName}</Badge>}
           </Card>
         </div>
       </div>

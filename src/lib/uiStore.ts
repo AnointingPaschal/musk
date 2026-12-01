@@ -31,6 +31,19 @@
  */
 
 import { create } from 'zustand'
+import { API_BASE_URL, __resetHealthCacheForTests, checkApiHealth } from './api'
+
+/**
+ * Live-API reachability for the Worker at VITE_API_URL:
+ * - 'demo'    — no VITE_API_URL configured. Demo data is the honest
+ *               default, not an outage, so nothing warns about it.
+ * - 'unknown' — a Worker URL is configured but has not been probed yet
+ *               (app start, before the first probe resolves).
+ * - 'live'    — the last /health probe succeeded.
+ * - 'offline' — a Worker URL is configured but /health failed, or a live
+ *               query failed — pages fall back to demo data and say so.
+ */
+export type ApiStatus = 'unknown' | 'live' | 'offline' | 'demo'
 
 export interface UiToast {
   id: string
@@ -68,9 +81,32 @@ interface UiState {
   dismissToast: (id: string) => void
   currentSessionId: string | null
   setCurrentSessionId: (id: string | null) => void
+  /** Live-API reachability (see ApiStatus above). */
+  apiStatus: ApiStatus
+  setApiStatus: (s: ApiStatus) => void
+  /** Probe /health once and record the result. `force` skips the 60s
+   * health cache (used by the Settings Retest button). The caller
+   * (app start, Settings Retest) decides when to call it. */
+  probeApiStatus: (force?: boolean) => Promise<ApiStatus>
 }
 
 export const useUiStore = create<UiState>()((set, get) => ({
+  apiStatus: API_BASE_URL ? 'unknown' : 'demo',
+  setApiStatus: (s) => {
+    if (get().apiStatus !== s) set({ apiStatus: s })
+  },
+  probeApiStatus: async (force = false) => {
+    if (!API_BASE_URL) {
+      get().setApiStatus('demo')
+      return 'demo'
+    }
+    if (force) __resetHealthCacheForTests()
+    const live = await checkApiHealth()
+    const next: ApiStatus = live ? 'live' : 'offline'
+    get().setApiStatus(next)
+    return next
+  },
+
   theme: 'light',
   setTheme: (t) => {
     if (get().theme !== t) set({ theme: t })
@@ -108,3 +144,4 @@ export const useUiTheme = () => useUiStore((s) => s.theme)
 export const useSidebarCollapsed = () => useUiStore((s) => s.sidebarCollapsed)
 export const useUiToasts = () => useUiStore((s) => s.toasts)
 export const useCurrentSessionId = () => useUiStore((s) => s.currentSessionId)
+export const useApiStatus = () => useUiStore((s) => s.apiStatus)

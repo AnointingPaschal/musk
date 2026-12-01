@@ -143,6 +143,7 @@ import type {
   User,
   Webhook,
 } from './types'
+import { getTrendingHashtags } from './trending'
 
 export type { ApiRoute }
 
@@ -217,8 +218,7 @@ function buildUrl(path: string, params?: RequestOptions['params']): string {
   return q ? `${url}?${q}` : url
 }
 
-export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const token = opts.auth === false ? null : getSessionToken()
+export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {  const token = opts.auth === false ? null : getSessionToken()
   let res: Response
   try {
     res = await fetch(buildUrl(path, opts.params), {
@@ -243,6 +243,38 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     throw new ApiError(body?.error ?? `Request failed (${res.status})`, res.status, body?.code)
   }
   return payload as T
+}
+
+/* ------------------------------------------------------------------ */
+/* API health probe — used to decide live vs offline (see uiStore).    */
+/* GET /health with a 5s timeout; result cached for 60s; false on any  */
+/* error (unreachable host, timeout, non-2xx, bad payload).            */
+/* ------------------------------------------------------------------ */
+
+let healthCache: { value: boolean; at: number } | null = null
+
+export async function checkApiHealth(): Promise<boolean> {
+  if (healthCache && Date.now() - healthCache.at < 60_000) return healthCache.value
+  let ok = false
+  try {
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 5000)
+    try {
+      const res = await fetch(apiUrl('/health'), { signal: ctrl.signal })
+      ok = res.ok
+    } finally {
+      window.clearTimeout(timer)
+    }
+  } catch {
+    ok = false
+  }
+  healthCache = { value: ok, at: Date.now() }
+  return ok
+}
+
+/** Test-only escape hatch: forget the cached health result. */
+export function __resetHealthCacheForTests(): void {
+  healthCache = null
 }
 
 /* ------------------------------------------------------------------ */
@@ -484,6 +516,15 @@ export const api = {
   },
 
   contact: (body: SubmitContactRequest) => request<{ ok: boolean }>('/api/contact', { method: 'POST', body, auth: false }),
+
+  push: {
+    /** Register this device's Web Push subscription. Auth required. */
+    subscribe: (subscription: unknown) =>
+      request<{ ok: boolean }>('/api/v1/push/subscriptions', { method: 'POST', body: { subscription } }),
+    /** Remove a subscription server-side (by endpoint). Auth required. */
+    unsubscribe: (endpoint: string) =>
+      request<{ ok: boolean }>('/api/v1/push/subscriptions', { method: 'DELETE', body: { endpoint } }),
+  },
 }
 
 /* ------------------------------------------------------------------ */
@@ -568,9 +609,13 @@ export async function demoSearch(state: AppState, query: string, filters: Search
   )
   const events: MuskEvent[] = state.events.filter((e) => has(e.title) || has(e.description) || has(e.location))
   const businesses: Business[] = state.businesses.filter((b) => has(b.name) || has(b.description) || has(b.category))
-  const hashtags = [...new Set(state.posts.flatMap((p) => [...p.text.matchAll(/#([\p{L}\p{N}_-]+)/gu)].map((m) => m[1].toLowerCase())))].filter((t) =>
-    t.includes(q.replace(/^#/, '')),
-  )
+  // Hashtags come from the ONE shared derivation (src/lib/trending.ts) so
+  // Search, Explore, the Layout rail and Feed all agree on what counts as
+  // a trending tag — here filtered to tags matching the query.
+  const needle = q.replace(/^#/, '')
+  const hashtags = getTrendingHashtags(state.posts, 100)
+    .map((t) => t.tag.slice(1))
+    .filter((t) => t.includes(needle))
   return { people, posts, communities, articles, events, businesses, hashtags }
 }
 
@@ -580,4 +625,38 @@ export async function demoFetchNotifications(state: AppState, userId: ID | null)
   return state.notifications
     .filter((n) => n.userId === userId)
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+}
+
+export async function demoFetchCommunities(state: AppState, q?: string): Promise<Community[]> {
+  await demoDelay()
+  const needle = (q ?? '').trim().toLowerCase()
+  const list = [...state.communities].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  if (!needle) return list
+  return list.filter(
+    (c) => c.name.toLowerCase().includes(needle) || c.description.toLowerCase().includes(needle) || c.category.toLowerCase().includes(needle),
+  )
+}
+
+export async function demoFetchArticles(state: AppState, q?: string): Promise<Article[]> {
+  await demoDelay()
+  const needle = (q ?? '').trim().toLowerCase()
+  const list = [...state.articles].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  if (!needle) return list
+  return list.filter(
+    (a) =>
+      a.title.toLowerCase().includes(needle) ||
+      a.excerpt.toLowerCase().includes(needle) ||
+      a.body.toLowerCase().includes(needle) ||
+      a.tags.some((t) => t.toLowerCase().includes(needle)),
+  )
+}
+
+export async function demoFetchEvents(state: AppState, q?: string): Promise<MuskEvent[]> {
+  await demoDelay()
+  const needle = (q ?? '').trim().toLowerCase()
+  const list = [...state.events].sort((a, b) => a.startAt.localeCompare(b.startAt))
+  if (!needle) return list
+  return list.filter(
+    (e) => e.title.toLowerCase().includes(needle) || e.description.toLowerCase().includes(needle) || (e.location ?? '').toLowerCase().includes(needle),
+  )
 }

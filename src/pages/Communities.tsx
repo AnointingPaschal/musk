@@ -5,6 +5,7 @@ import {
   Trash2, Users, Video, FolderOpen, Image as ImageIcon, CalendarClock, Lock, Globe,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
+import { useCommunities } from '../lib/queries'
 import { timeAgo } from '../lib/utils'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, Stat, Textarea, Toggle } from '../components/ui'
 import { cx, uid } from '../lib/utils'
@@ -116,6 +117,10 @@ export default function CommunitiesPage() {
   const { state, me, createCommunity, joinCommunity, leaveCommunity, createChannel, removeMember, createPost, pushToast, installBot, removeBot, createEvent, rsvpEvent, resolveReport, removePost, setUserRole, adminAction } = useStore()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  // Communities come through TanStack Query (src/lib/queries.ts): live API
+  // when it is reachable, demo data from the store when it is not.
+  const communitiesQuery = useCommunities()
+  const communities = communitiesQuery.data ?? state.communities
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
   const [ranking, setRanking] = useState<'members' | 'activity' | 'newest'>('members')
@@ -147,8 +152,8 @@ export default function CommunitiesPage() {
   const [localChannels, setLocalChannels] = useState<LocalChannel[]>(() => loadJson<LocalChannel[]>('musk-local-channels', []))
   const [joinedBots, setJoinedBots] = useState<Record<string, string[]>>(() => loadJson<Record<string, string[]>>('musk-bot-welcomes', {}))
 
-  const community = id ? state.communities.find((c) => c.id === id || c.slug === id || extras[c.id]?.slug === id) : undefined
-  const categories = useMemo(() => ['All', ...Array.from(new Set(state.communities.map((c) => c.category)))], [state.communities])
+  const community = id ? communities.find((c) => c.id === id || c.slug === id || extras[c.id]?.slug === id) : undefined
+  const categories = useMemo(() => ['All', ...Array.from(new Set(communities.map((c) => c.category)))], [communities])
 
   useEffect(() => {
     setSelectedChannelId(community?.channels[0]?.id ?? null)
@@ -257,11 +262,11 @@ export default function CommunitiesPage() {
                 {ex.logoUrl ? <img src={ex.logoUrl} alt={`${community.name} logo`} className="h-12 w-12 rounded-xl object-cover" /> : <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-navy-900 text-lg font-bold text-white">{community.name.slice(0, 1)}</span>}
                 <div>
                   <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">{community.name}
-                    {isPrivate ? <Badge tone="slate"><Lock size={11} /> Private</Badge> : <Badge tone="violet"><Globe size={11} /> Public</Badge>}
+                    {isPrivate ? <Badge tone="slate"><Lock size={11} /> Private</Badge> : <Badge tone="royal"><Globe size={11} /> Public</Badge>}
                   </h1>
                   <p className="mt-1 max-w-xl text-sm text-slate-500 dark:text-slate-400">{community.description}</p>
                   <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-                    <Badge tone="violet">{community.category}</Badge>
+                    <Badge tone="royal">{community.category}</Badge>
                     <span className="inline-flex items-center gap-1"><Users size={14} /> {community.members.length} member{community.members.length === 1 ? '' : 's'}</span>
                     <span>· {allChannels.length} channel{allChannels.length === 1 ? '' : 's'}</span>
                     <span>· /{slug}</span>
@@ -327,7 +332,7 @@ export default function CommunitiesPage() {
                     <Avatar user={u} size={40} showOnline />
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">{u.displayName}{u.verified && <span className="text-royal">✓</span>}
-                        <Badge tone={m.role === 'owner' ? 'violet' : m.role === 'admin' ? 'cyan' : 'slate'}>{m.role}</Badge>
+                        <Badge tone={m.role === 'owner' ? 'royal' : m.role === 'admin' ? 'lightblue' : 'slate'}>{m.role}</Badge>
                         {banned && <Badge tone="rose">Banned</Badge>}
                         {muted && <Badge tone="amber">Muted</Badge>}
                       </p>
@@ -444,14 +449,14 @@ export default function CommunitiesPage() {
           <div className="mt-4 space-y-4">
             <Card className="p-4">
               <h2 className="flex items-center gap-2 text-base font-bold"><Bot size={18} className="text-royal" /> Installed bots</h2>
-              <p className="mt-1 text-xs text-slate-500">Bots are labelled <Badge tone="violet">Automated</Badge> everywhere they appear. When a member joins, installed bots post a welcome message on this page.</p>
+              <p className="mt-1 text-xs text-slate-500">Bots are labelled <Badge tone="royal">Automated</Badge> everywhere they appear. When a member joins, installed bots post a welcome message on this page.</p>
               {installedBots.length === 0 && <p className="mt-3 text-sm text-slate-500">No bots installed yet.</p>}
               <ul className="mt-3 space-y-3">
                 {installedBots.map((b) => (
                   <li key={b.id} className="flex items-center gap-3 rounded-xl border border-border p-3 dark:border-navy-700">
                     <span className="flex h-10 w-10 items-center justify-center rounded-full text-white" style={{ background: b.avatarColor }}><Bot size={18} /></span>
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2 text-sm font-semibold">{b.name} <Badge tone="violet">Automated</Badge></p>
+                      <p className="flex items-center gap-2 text-sm font-semibold">{b.name} <Badge tone="royal">Automated</Badge></p>
                       <p className="text-xs text-slate-500">{b.description}</p>
                       <p className="mt-0.5 text-xs text-slate-400">Commands: {b.commands.join(' · ')}</p>
                     </div>
@@ -468,7 +473,7 @@ export default function CommunitiesPage() {
                     <li key={b.id} className="flex items-center gap-3 rounded-xl border border-border p-3 dark:border-navy-700">
                       <span className="flex h-10 w-10 items-center justify-center rounded-full text-white" style={{ background: b.avatarColor }}><Bot size={18} /></span>
                       <div className="min-w-0 flex-1">
-                        <p className="flex items-center gap-2 text-sm font-semibold">{b.name} <Badge tone="violet">Automated</Badge></p>
+                        <p className="flex items-center gap-2 text-sm font-semibold">{b.name} <Badge tone="royal">Automated</Badge></p>
                         <p className="text-xs text-slate-500">{b.description}</p>
                       </div>
                       <Btn className="!py-1.5 text-xs" onClick={() => installBot(b.id, community.id)}>Install</Btn>
@@ -623,7 +628,7 @@ export default function CommunitiesPage() {
 
   // ---------- Discover view ----------
   const activityOf = (c: Community) => state.posts.filter((p) => p.communityId === c.id).length
-  const filtered = state.communities
+  const filtered = communities
     .filter((c) => {
       const okCat = category === 'All' || c.category === category
       const needle = search.trim().toLowerCase()
@@ -640,7 +645,7 @@ export default function CommunitiesPage() {
     if (!newName.trim()) { pushToast({ title: 'Give your community a name', kind: 'error' }); return }
     const slug = slugify(newSlug.trim() || newName.trim())
     if (!slug) { pushToast({ title: 'Pick a usable slug', kind: 'error' }); return }
-    if (state.communities.some((c) => (extras[c.id]?.slug ?? c.slug) === slug)) { pushToast({ title: 'That slug is taken', body: 'Try a different one.', kind: 'error' }); return }
+    if (communities.some((c) => (extras[c.id]?.slug ?? c.slug) === slug)) { pushToast({ title: 'That slug is taken', body: 'Try a different one.', kind: 'error' }); return }
     const rules = newRules.split('\n').map((r) => r.trim()).filter(Boolean)
     const questions = newQuestions.split('\n').map((q) => q.trim()).filter(Boolean)
     const newId = createCommunity(newName.trim(), newDesc.trim() || 'A new community on MUSK.', newCategory)

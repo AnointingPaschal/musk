@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, PageHeader, Textarea } from '../components/ui'
 import { useStore } from '../lib/store'
+import { useEvents } from '../lib/queries'
 import { timeAgo } from '../lib/utils'
 import type { MuskEvent } from '../lib/types'
 
@@ -28,8 +29,8 @@ function EventCard({ event }: { event: MuskEvent }) {
       {event.coverUrl && <img src={event.coverUrl} alt="" className="h-36 w-full object-cover" />}
       <div className="p-5">
         <div className="flex flex-wrap gap-1.5">
-          <Badge tone={past ? 'slate' : 'violet'}>{past ? 'Past' : 'Upcoming'}</Badge>
-          <Badge tone={event.online ? 'violet' : 'slate'}>{event.online ? 'Online' : 'In person'}</Badge>
+          <Badge tone={past ? 'slate' : 'royal'}>{past ? 'Past' : 'Upcoming'}</Badge>
+          <Badge tone={event.online ? 'royal' : 'slate'}>{event.online ? 'Online' : 'In person'}</Badge>
           {community && <Badge tone="slate">{community.name}</Badge>}
         </div>
         <Link to={`/events/${event.id}`} className="mt-2 block text-base font-bold leading-snug hover:text-royal">{event.title}</Link>
@@ -154,7 +155,9 @@ function EventDetail({ id }: { id: string }) {
   const { state, me, rsvpEvent, cancelRsvpEvent, deleteEvent } = useStore()
   const navigate = useNavigate()
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const event = state.events.find((e) => e.id === id)
+  const eventsQuery = useEvents()
+  const events = eventsQuery.data ?? state.events
+  const event = events.find((e) => e.id === id)
   if (!event) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
@@ -174,8 +177,8 @@ function EventDetail({ id }: { id: string }) {
       <Link to="/events"><Btn variant="ghost" className="mb-4 px-2"><ArrowLeft size={16} /> All events</Btn></Link>
       {event.coverUrl && <img src={event.coverUrl} alt="" className="mb-6 h-56 w-full rounded-xl object-cover" />}
       <div className="flex flex-wrap gap-1.5">
-        <Badge tone={past ? 'slate' : 'violet'}>{past ? 'Past event' : 'Upcoming'}</Badge>
-        <Badge tone={event.online ? 'violet' : 'slate'}>{event.online ? 'Online' : 'In person'}</Badge>
+        <Badge tone={past ? 'slate' : 'royal'}>{past ? 'Past event' : 'Upcoming'}</Badge>
+        <Badge tone={event.online ? 'royal' : 'slate'}>{event.online ? 'Online' : 'In person'}</Badge>
         {community && <Badge tone="slate">{community.name}</Badge>}
       </div>
       <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-navy-900 sm:text-3xl dark:text-white">{event.title}</h1>
@@ -245,12 +248,18 @@ export default function EventsPage() {
   const [place, setPlace] = useState<'all' | 'online' | 'in-person'>('all')
   const [creating, setCreating] = useState(false)
 
+  // Events come through TanStack Query (src/lib/queries.ts): live API when
+  // it is reachable, demo data from the store when it is not. The hook
+  // runs before the early return below so hook order never changes.
+  const eventsQuery = useEvents()
+  const events = eventsQuery.data ?? state.events
+
   if (id) return <EventDetail id={id} />
 
   const now = Date.now()
-  const upcoming = useMemo(() => state.events.filter((e) => new Date(e.startAt).getTime() >= now).sort((a, b) => a.startAt.localeCompare(b.startAt)), [state.events, now])
-  const past = useMemo(() => state.events.filter((e) => new Date(e.startAt).getTime() < now).sort((a, b) => b.startAt.localeCompare(a.startAt)), [state.events, now])
-  const mine = useMemo(() => (me ? state.events.filter((e) => e.hostId === me.id).sort((a, b) => a.startAt.localeCompare(b.startAt)) : []), [state.events, me])
+  const upcoming = useMemo(() => events.filter((e) => new Date(e.startAt).getTime() >= now).sort((a, b) => a.startAt.localeCompare(b.startAt)), [events, now])
+  const past = useMemo(() => events.filter((e) => new Date(e.startAt).getTime() < now).sort((a, b) => b.startAt.localeCompare(a.startAt)), [events, now])
+  const mine = useMemo(() => (me ? events.filter((e) => e.hostId === me.id).sort((a, b) => a.startAt.localeCompare(b.startAt)) : []), [events, me])
   const base = tab === 'upcoming' ? upcoming : tab === 'past' ? past : mine
   const visible = base.filter((e) => place === 'all' || (place === 'online' ? e.online : !e.online))
 

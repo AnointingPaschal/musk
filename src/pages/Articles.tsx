@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, PageHeader, Textarea } from '../components/ui'
 import { useStore } from '../lib/store'
+import { useArticles } from '../lib/queries'
 import { timeAgo } from '../lib/utils'
 import type { Article } from '../lib/types'
 
@@ -53,7 +54,7 @@ function ArticleCard({ article }: { article: Article }) {
       {article.coverUrl && <img src={article.coverUrl} alt="" className="h-40 w-full object-cover" />}
       <div className="p-5">
         <div className="flex flex-wrap gap-1.5">
-          {article.tags.map((t) => <Badge key={t} tone="violet">{t}</Badge>)}
+          {article.tags.map((t) => <Badge key={t} tone="royal">{t}</Badge>)}
           {article.status !== 'published' && <Badge tone="amber">{article.status}</Badge>}
         </div>
         <Link to={`/articles/${article.slug}`} className="mt-2 block text-base font-bold leading-snug hover:text-royal">{article.title}</Link>
@@ -207,7 +208,9 @@ function ArticleDetail({ slug }: { slug: string }) {
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const article = state.articles.find((a) => a.slug === slug)
+  const articlesQuery = useArticles()
+  const articles = articlesQuery.data ?? state.articles
+  const article = articles.find((a) => a.slug === slug)
   const counted = useRef<string | null>(null)
 
   useEffect(() => {
@@ -256,7 +259,7 @@ function ArticleDetail({ slug }: { slug: string }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 py-4">
-        {article.tags.map((t) => <Badge key={t} tone="violet">{t}</Badge>)}
+        {article.tags.map((t) => <Badge key={t} tone="royal">{t}</Badge>)}
         <Badge tone="slate">{article.status}</Badge>
       </div>
       <article>{renderBody(article.body)}</article>
@@ -285,12 +288,18 @@ export default function ArticlesPage() {
   const [tag, setTag] = useState('all')
   const [writing, setWriting] = useState(false)
 
+  // Articles come through TanStack Query (src/lib/queries.ts): live API
+  // when it is reachable, demo data from the store when it is not. The
+  // hook runs before the early returns below so hook order never changes.
+  const articlesQuery = useArticles()
+  const articles = articlesQuery.data ?? state.articles
+
   if (slug) return <ArticleDetail slug={slug} />
   if (writing) return <ArticleEditor onDone={() => setWriting(false)} />
 
-  const allTags = useMemo(() => [...new Set(state.articles.flatMap((a) => a.tags))].sort(), [state.articles])
-  const myArticles = me ? state.articles.filter((a) => a.authorId === me.id) : []
-  const published = state.articles.filter((a) => a.status === 'published')
+  const allTags = useMemo(() => [...new Set(articles.flatMap((a) => a.tags))].sort(), [articles])
+  const myArticles = me ? articles.filter((a) => a.authorId === me.id) : []
+  const published = articles.filter((a) => a.status === 'published')
   const q = search.trim().toLowerCase()
   const visible = published.filter((a) =>
     (tag === 'all' || a.tags.includes(tag)) &&

@@ -220,7 +220,7 @@ export default function LivePage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-bold">{selectedRoom.title}</h2>
                     <Badge tone="rose"><span className="h-1.5 w-1.5 rounded-full bg-rose-500" /> Live</Badge>
-                    <Badge tone="violet">{selectedRoom.topic}</Badge>
+                    <Badge tone="royal">{selectedRoom.topic}</Badge>
                     <Badge tone="slate">{extras[selectedRoom.id]?.visibility ?? 'public'}</Badge>
                     {recording && <Badge tone="amber">● Recording</Badge>}
                   </div>
@@ -280,8 +280,8 @@ export default function LivePage() {
                     <div key={id} className="flex flex-col items-center gap-1.5 text-center">
                       <Avatar user={u} size={48} showOnline />
                       <span className="max-w-[72px] truncate text-xs font-medium">{u.displayName}</span>
-                      {id === selectedRoom.hostId && <Badge tone="violet">Host</Badge>}
-                      {coHosts.includes(id) && <Badge tone="cyan">Co-host</Badge>}
+                      {id === selectedRoom.hostId && <Badge tone="royal">Host</Badge>}
+                      {coHosts.includes(id) && <Badge tone="lightblue">Co-host</Badge>}
                       {approvedForSelected.includes(id) && <Badge tone="green">Approved</Badge>}
                       {isHost && id !== selectedRoom.hostId && (
                         <span className="flex gap-1">
@@ -357,8 +357,8 @@ export default function LivePage() {
                         <div>
                           <p className="text-xs font-semibold">
                             {u?.displayName ?? 'Someone'} <span className="font-normal text-slate-400">{timeAgo(m.createdAt)}</span>
-                            {m.userId === selectedRoom.hostId && <Badge tone="violet" className="ml-1">Host</Badge>}
-                            {coHosts.includes(m.userId) && <Badge tone="cyan" className="ml-1">Co-host</Badge>}
+                            {m.userId === selectedRoom.hostId && <Badge tone="royal" className="ml-1">Host</Badge>}
+                            {coHosts.includes(m.userId) && <Badge tone="lightblue" className="ml-1">Co-host</Badge>}
                           </p>
                           <p className="text-sm">{m.text}</p>
                         </div>
@@ -419,7 +419,7 @@ export default function LivePage() {
                 </div>
                 <h3 className="mt-3 text-base font-bold">{room.title}</h3>
                 {ex?.description && <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{ex.description}</p>}
-                <Badge tone="violet" className="mt-2 self-start">{room.topic}</Badge>
+                <Badge tone="royal" className="mt-2 self-start">{room.topic}</Badge>
                 <div className="mt-4 flex items-center gap-2">
                   <Avatar user={host} size={32} showOnline />
                   <div className="min-w-0">

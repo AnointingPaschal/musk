@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { Link, Route, Routes, useNavigate } from 'react-router-dom'
 import {
   Activity, AlertTriangle, BarChart3, Bell, Bot, Briefcase, Check, Copy, FileText, Flag,
-  KeyRound, LayoutDashboard, Megaphone, ScrollText, Settings, Shield, ShieldAlert, Ticket,
+  KeyRound, Megaphone, ScrollText, Settings, Shield, ShieldAlert, Ticket,
   Users, Wallet, Webhook, X,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import type { FeatureFlags, User } from '../lib/types'
 import { timeAgo } from '../lib/utils'
 import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, PageHeader, Stat, Textarea, Toggle, VerifiedBadge } from '../components/ui'
+import AdminLayout from '../components/AdminLayout'
+import HealthPage from './admin/Health'
+import VerificationPage from './admin/Verification'
+import LiveAdminPage from './admin/LiveAdmin'
+import NotificationsAdminPage from './admin/NotificationsAdmin'
 
 /* Design: white dominant, Navy #142B4A, Deep Navy #0B1729, Royal Blue #2864DC,
    Light Blue #EAF2FF, Soft Grey #F3F5F8, Border #E3E8EF, Text Grey #64748B,
@@ -16,30 +21,6 @@ import { Avatar, Badge, Btn, Card, EmptyState, Input, Label, Modal, PageHeader, 
    dark mode is deep navy (handled by the shared Card/Input/Button styles). */
 
 type Role = User['role']
-type SectionKey =
-  | 'overview' | 'users' | 'content' | 'communities' | 'businesses' | 'billing'
-  | 'ai' | 'integrations' | 'analytics' | 'settings' | 'roles' | 'audit-logs' | 'tickets'
-
-/* The store only has four login roles (user / admin / moderator / support).
-   In this portal "admin" is the Super Admin. Finance Admin and Analyst are
-   documented in Roles & permissions as custom (non-login) roles — see
-   RolesSection for the gap note. */
-const NAV: { key: SectionKey; path: string; label: string; icon: React.ReactNode; roles: Role[] }[] = [
-  { key: 'overview', path: '', label: 'Overview', icon: <LayoutDashboard size={16} />, roles: ['admin', 'moderator', 'support'] },
-  { key: 'users', path: 'users', label: 'Users', icon: <Users size={16} />, roles: ['admin', 'support'] },
-  { key: 'content', path: 'content', label: 'Content', icon: <Shield size={16} />, roles: ['admin', 'moderator'] },
-  { key: 'communities', path: 'communities', label: 'Communities', icon: <Users size={16} />, roles: ['admin', 'moderator'] },
-  { key: 'businesses', path: 'businesses', label: 'Businesses', icon: <Briefcase size={16} />, roles: ['admin', 'moderator'] },
-  { key: 'tickets', path: 'tickets', label: 'Support tickets', icon: <Ticket size={16} />, roles: ['admin', 'support'] },
-  { key: 'billing', path: 'billing', label: 'Billing', icon: <Wallet size={16} />, roles: ['admin'] },
-  { key: 'ai', path: 'ai', label: 'AI', icon: <Bot size={16} />, roles: ['admin'] },
-  { key: 'integrations', path: 'integrations', label: 'Integrations', icon: <Webhook size={16} />, roles: ['admin'] },
-  { key: 'analytics', path: 'analytics', label: 'Analytics', icon: <BarChart3 size={16} />, roles: ['admin', 'moderator'] },
-  { key: 'settings', path: 'settings', label: 'Platform settings', icon: <Settings size={16} />, roles: ['admin'] },
-  { key: 'roles', path: 'roles', label: 'Roles & permissions', icon: <ShieldAlert size={16} />, roles: ['admin'] },
-  { key: 'audit-logs', path: 'audit-logs', label: 'Audit logs', icon: <ScrollText size={16} />, roles: ['admin', 'moderator'] },
-]
-
 export const FLAG_LABELS: Record<keyof FeatureFlags, string> = {
   liveRooms: 'Live rooms',
   moments: 'Moments',
@@ -110,24 +91,31 @@ function money(n: number) {
   return `$${n.toFixed(2)}`
 }
 
-/** Simple SVG bar chart built from real counts — no chart library, no fake data. */
+/** Simple SVG bar chart built from real counts — no chart library, no fake data.
+ * At long ranges (90 bars) the x labels are thinned to every Nth bar and the
+ * value labels are hidden, so bars stay readable instead of overlapping. */
 function BarChart({ data, label }: { data: { label: string; value: number }[]; label: string }) {
   const max = Math.max(1, ...data.map((d) => d.value))
   const w = 560
   const h = 160
-  const bw = Math.max(2, Math.min(36, (w - 16) / Math.max(1, data.length) - 8))
+  const slot = (w - 16) / Math.max(1, data.length)
+  const bw = Math.max(2, Math.min(36, slot - 8))
+  // Show at most ~12 x labels, and value labels only when bars are wide
+  // enough for the number to fit (slot >= 24px, i.e. up to ~22 bars).
+  const labelStride = Math.max(1, Math.ceil(data.length / 12))
+  const showValues = slot >= 24
   return (
     <div>
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-textgrey">{label}</p>
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label={label}>
         {data.map((d, i) => {
           const bh = Math.max(2, (d.value / max) * (h - 44))
-          const x = 8 + i * ((w - 16) / data.length) + ((w - 16) / data.length - bw) / 2
+          const x = 8 + i * slot + (slot - bw) / 2
           return (
-            <g key={d.label}>
+            <g key={i}>
               <rect x={x} y={h - 20 - bh} width={bw} height={bh} rx={3} fill="#2864DC" />
-              <text x={x + bw / 2} y={h - 6} textAnchor="middle" fontSize={9} fill="#64748B">{d.label}</text>
-              {d.value > 0 && <text x={x + bw / 2} y={h - 24 - bh} textAnchor="middle" fontSize={9} fill="#142B4A">{d.value}</text>}
+              {i % labelStride === 0 && <text x={x + bw / 2} y={h - 6} textAnchor="middle" fontSize={9} fill="#64748B">{d.label}</text>}
+              {showValues && d.value > 0 && <text x={x + bw / 2} y={h - 24 - bh} textAnchor="middle" fontSize={9} fill="#142B4A">{d.value}</text>}
             </g>
           )
         })}
@@ -157,76 +145,39 @@ function Guard({ roles, children }: { roles: Role[]; children: React.ReactNode }
 }
 
 export default function AdminPage() {
-  const { me } = useStore()
-  const role = me?.role ?? 'support'
-  const visibleNav = NAV.filter((n) => n.roles.includes(role))
-  const linkCls = ({ isActive }: { isActive: boolean }) =>
-    `flex shrink-0 items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-semibold transition-colors ${isActive ? 'bg-royal text-white' : 'text-slate-300 hover:bg-white/10'}`
-
   return (
-    <div className="min-h-screen bg-mist text-slate-900 dark:bg-navy-950 dark:text-slate-100">
-      <div className="flex">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-navy-900 p-4 text-white md:flex">
-          <div className="mb-1 flex items-center gap-2 px-2">
-            <span className="text-xl font-extrabold tracking-tight">MUSK</span>
-            <Badge tone="violet">Admin</Badge>
-          </div>
-          <p className="mb-4 px-2 text-xs text-slate-400">{me?.displayName} · {role === 'admin' ? 'Super Admin' : role}</p>
-          <nav className="flex flex-col gap-1 overflow-y-auto">
-            {visibleNav.map((n) => (
-              <NavLink key={n.key} to={n.path} end={n.path === ''} className={linkCls}>{n.icon} {n.label}</NavLink>
-            ))}
-          </nav>
-          <Link to="/" className="mt-auto px-2 pt-4 text-sm text-slate-400 hover:text-white">← Back to MUSK</Link>
-        </aside>
-
-        <div className="min-w-0 flex-1">
-          <header className="sticky top-0 z-10 border-b border-border bg-white/95 px-4 py-3 backdrop-blur dark:border-navy-700 dark:bg-navy-950/90 md:px-6">
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-extrabold md:hidden">MUSK <Badge tone="violet">Admin</Badge></span>
-              <span className="hidden text-sm text-textgrey dark:text-slate-400 md:block">Admin portal · {me?.displayName} ({role === 'admin' ? 'Super Admin' : role})</span>
-              <Link to="/" className="ml-auto text-sm font-semibold text-royal hover:underline">Back to MUSK</Link>
-            </div>
-            <nav className="mt-3 flex gap-1 overflow-x-auto pb-1 md:hidden">
-              {visibleNav.map((n) => (
-                <NavLink key={n.key} to={n.path} end={n.path === ''} className={linkCls}>{n.label}</NavLink>
-              ))}
-            </nav>
-          </header>
-
-          <main className="p-4 md:p-6">
-            <Routes>
-              <Route index element={<Overview />} />
-              <Route path="users" element={<Guard roles={['admin', 'support']}><UsersSection /></Guard>} />
-              <Route path="content" element={<Guard roles={['admin', 'moderator']}><ContentSection /></Guard>} />
-              <Route path="communities" element={<Guard roles={['admin', 'moderator']}><CommunitiesSection /></Guard>} />
-              <Route path="businesses" element={<Guard roles={['admin', 'moderator']}><BusinessesSection /></Guard>} />
-              <Route path="tickets" element={<Guard roles={['admin', 'support']}><TicketsSection /></Guard>} />
-              <Route path="billing" element={<Guard roles={['admin']}><BillingSection /></Guard>} />
-              <Route path="ai" element={<Guard roles={['admin']}><AiSection /></Guard>} />
-              <Route path="integrations" element={<Guard roles={['admin']}><IntegrationsSection /></Guard>} />
-              <Route path="analytics" element={<Guard roles={['admin', 'moderator']}><AnalyticsSection /></Guard>} />
-              <Route path="settings" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
-              <Route path="roles" element={<Guard roles={['admin']}><RolesSection /></Guard>} />
-              <Route path="audit-logs" element={<Guard roles={['admin', 'moderator']}><AuditSection /></Guard>} />
-              {/* Legacy aliases — old sub-routes keep working. */}
-              <Route path="moderation" element={<Guard roles={['admin', 'moderator']}><ContentSection /></Guard>} />
-              <Route path="reports" element={<Guard roles={['admin', 'moderator']}><ContentSection /></Guard>} />
-              <Route path="business" element={<Guard roles={['admin', 'moderator']}><BusinessesSection /></Guard>} />
-              <Route path="announcements" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
-              <Route path="subscriptions" element={<Guard roles={['admin']}><BillingSection /></Guard>} />
-              <Route path="api-keys" element={<Guard roles={['admin']}><IntegrationsSection /></Guard>} />
-              <Route path="features" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
-              <Route path="notifications" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
-              <Route path="audit" element={<Guard roles={['admin', 'moderator']}><AuditSection /></Guard>} />
-              <Route path="health" element={<Guard roles={['admin']}><AnalyticsSection /></Guard>} />
-              <Route path="setup" element={<Guard roles={['admin']}><SetupSection /></Guard>} />
-              <Route path="*" element={<EmptyState icon={<ShieldAlert size={26} />} title="Section not found" body="That admin section does not exist." action={<Link to="/admin"><Btn>Back to overview</Btn></Link>} />} />
-            </Routes>
-          </main>
-        </div>
-      </div>
-    </div>
+    <AdminLayout title="Admin portal">
+      <Routes>
+        <Route index element={<Overview />} />
+        <Route path="users" element={<Guard roles={['admin', 'support']}><UsersSection /></Guard>} />
+        <Route path="content" element={<Guard roles={['admin', 'moderator']}><ContentSection /></Guard>} />
+        <Route path="communities" element={<Guard roles={['admin', 'moderator']}><CommunitiesSection /></Guard>} />
+        <Route path="businesses" element={<Guard roles={['admin', 'moderator']}><BusinessesSection /></Guard>} />
+        <Route path="tickets" element={<Guard roles={['admin', 'support']}><TicketsSection /></Guard>} />
+        <Route path="billing" element={<Guard roles={['admin']}><BillingSection /></Guard>} />
+        <Route path="ai" element={<Guard roles={['admin']}><AiSection /></Guard>} />
+        <Route path="integrations" element={<Guard roles={['admin']}><IntegrationsSection /></Guard>} />
+        <Route path="analytics" element={<Guard roles={['admin', 'moderator']}><AnalyticsSection /></Guard>} />
+        <Route path="settings" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
+        <Route path="roles" element={<Guard roles={['admin']}><RolesSection /></Guard>} />
+        <Route path="audit-logs" element={<Guard roles={['admin', 'moderator']}><AuditSection /></Guard>} />
+        <Route path="verification" element={<Guard roles={['admin', 'support']}><VerificationPage /></Guard>} />
+        <Route path="live" element={<Guard roles={['admin', 'moderator']}><LiveAdminPage /></Guard>} />
+        <Route path="health" element={<Guard roles={['admin']}><HealthPage /></Guard>} />
+        <Route path="notifications" element={<Guard roles={['admin']}><NotificationsAdminPage /></Guard>} />
+        {/* Legacy aliases — old sub-routes keep working. */}
+        <Route path="moderation" element={<Guard roles={['admin', 'moderator']}><ContentSection /></Guard>} />
+        <Route path="reports" element={<Guard roles={['admin', 'moderator']}><ContentSection /></Guard>} />
+        <Route path="business" element={<Guard roles={['admin', 'moderator']}><BusinessesSection /></Guard>} />
+        <Route path="announcements" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
+        <Route path="subscriptions" element={<Guard roles={['admin']}><BillingSection /></Guard>} />
+        <Route path="api-keys" element={<Guard roles={['admin']}><IntegrationsSection /></Guard>} />
+        <Route path="features" element={<Guard roles={['admin']}><SettingsSection /></Guard>} />
+        <Route path="audit" element={<Guard roles={['admin', 'moderator']}><AuditSection /></Guard>} />
+        <Route path="setup" element={<Guard roles={['admin']}><SetupSection /></Guard>} />
+        <Route path="*" element={<EmptyState icon={<ShieldAlert size={26} />} title="Section not found" body="That admin section does not exist." action={<Link to="/admin"><Btn>Back to overview</Btn></Link>} />} />
+      </Routes>
+    </AdminLayout>
   )
 }
 
@@ -968,8 +919,9 @@ function IntegrationsSection() {
 /* ---------------- Analytics (read-only) ---------------- */
 function AnalyticsSection() {
   const { state } = useStore()
+  const [range, setRange] = useState<7 | 30 | 90>(30)
   const now = Date.now()
-  const days = 14
+  const days = range
   const daily = (items: { createdAt: string }[]) => Array.from({ length: days }, (_, i) => {
     const d = new Date(now - (days - 1 - i) * 86400000)
     const s = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString()
@@ -984,17 +936,21 @@ function AnalyticsSection() {
   }))
   return (
     <div>
-      <PageHeader title="Analytics" subtitle="Read-only. Every number below is computed from live store data — no sample analytics are shown." />
+      <PageHeader title="Analytics" subtitle="Read-only. Every number below is computed from live store data — no sample analytics are shown." action={
+        <select value={range} aria-label="Date range" onChange={(e) => setRange(Number(e.target.value) as 7 | 30 | 90)} className="rounded-[10px] border border-border bg-white px-3 py-2.5 text-sm dark:border-navy-700 dark:bg-navy-800">
+          <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
+        </select>
+      } />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Users" value={state.users.length} sub={`${state.users.filter((u) => u.createdAt >= daysAgoIso(30)).length} joined in 30d`} />
-        <Stat label="Posts" value={state.posts.length} sub={`${state.posts.filter((p) => p.createdAt >= daysAgoIso(30)).length} in 30d`} />
-        <Stat label="Messages" value={state.messages.length} sub={`${state.messages.filter((m) => m.createdAt >= daysAgoIso(30)).length} in 30d`} />
+        <Stat label="Users" value={state.users.length} sub={`${state.users.filter((u) => u.createdAt >= daysAgoIso(range)).length} joined in ${range}d`} />
+        <Stat label="Posts" value={state.posts.length} sub={`${state.posts.filter((p) => p.createdAt >= daysAgoIso(range)).length} in ${range}d`} />
+        <Stat label="Messages" value={state.messages.length} sub={`${state.messages.filter((m) => m.createdAt >= daysAgoIso(range)).length} in ${range}d`} />
         <Stat label="Engagement" value={state.posts.reduce((s, p) => s + p.likes.length + p.comments.length + p.reposts.length, 0)} sub="Likes + comments + reposts, all time" />
       </div>
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
-        <Card className="p-4"><BarChart data={daily(state.posts)} label="Posts per day — last 14 days" /></Card>
-        <Card className="p-4"><BarChart data={daily(state.messages)} label="Messages per day — last 14 days" /></Card>
-        <Card className="p-4"><BarChart data={daily(state.users)} label="New users per day — last 14 days" /></Card>
+        <Card className="p-4"><BarChart data={daily(state.posts)} label={`Posts per day — last ${range} days`} /></Card>
+        <Card className="p-4"><BarChart data={daily(state.messages)} label={`Messages per day — last ${range} days`} /></Card>
+        <Card className="p-4"><BarChart data={daily(state.users)} label={`New users per day — last ${range} days`} /></Card>
         <Card className="p-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-textgrey">Revenue by plan (live store data)</p>
           {revenueByPlan.map((r) => (

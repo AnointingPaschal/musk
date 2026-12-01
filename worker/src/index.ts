@@ -1,16 +1,20 @@
 /**
  * MUSK API — Cloudflare Worker (zero dependencies, plain fetch handler).
  *
- * This is the API skeleton / contract for the MUSK frontend. It implements
- * routing, CORS, rate limiting, auth parsing and validated request shapes,
- * and returns sample-shaped data for list endpoints. It does NOT yet talk
- * to a live database.
+ * Persistence is Cloudflare D1 (SQLite) via `worker/src/db.ts`: list and
+ * create handlers read/write real rows, seeded on first use. When the
+ * MUSK_DB binding is absent the same interface falls back to a module-
+ * level in-memory store (data does not persist) and logs a clear line —
+ * it never crashes and never pretends to persist. See README.md for the
+ * exact setup commands (`wrangler d1 create musk-db`, paste the id into
+ * wrangler.toml, `wrangler deploy`).
  *
  * Production wiring (not live in this file):
  * - Database: PostgreSQL via Hyperdrive (bind `DATABASE_URL` through a
- *   Hyperdrive binding) or Cloudflare D1. Replace `validateSession` with
- *   a real lookup: verify a signed JWT (JWT_SECRET) and/or read the
- *   `sessions` row (see db/schema.sql) by refresh/access token hash.
+ *   Hyperdrive binding) is the long-term option in db/schema.sql; D1 is
+ *   the live store today. Replace `validateSession` with a real lookup:
+ *   verify a signed JWT (JWT_SECRET) and/or read the `sessions` row
+ *   (see db/schema.sql) by refresh/access token hash.
  *   The Hyperdrive binding is declared (commented) in wrangler.toml —
  *   create it with `wrangler hyperdrive create` and paste the real id
  *   before uncommenting; see README.md.
@@ -41,6 +45,9 @@
  * [durable_objects] + [[migrations]]). Its implementation lives in
  * ./rooms.ts; this file only re-exports it. */
 export { RoomDurableObject } from "./rooms";
+import { getStore, slugify } from "./db";
+import type { D1DatabaseLike, MuskStore } from "./db";
+import { sendPush, storePushSubscription } from "./push";
 
 /* Minimal Fetch API types, declared inline (FetchEvent-free). The worker
  * tsconfig uses lib ["ES2022"] with no `types` field because
@@ -122,6 +129,16 @@ export interface Env {
    *  the binding is commented out in wrangler.toml until a real
    *  Hyperdrive config is created — see README.md. Do not invent an id. */
   HYPERDRIVE?: unknown;
+  /** D1 database binding (binding MUSK_DB, database `musk-db`).
+   *  Optional: when absent the Worker uses the in-memory fallback in
+   *  worker/src/db.ts — see `wrangler.toml` [[d1_databases]]. */
+  MUSK_DB?: D1DatabaseLike;
+  /** Web Push (VAPID) — set with `wrangler secret put`. Delivery is
+   *  disabled (501) until VAPID_PRIVATE_KEY exists; VAPID_PUBLIC_KEY is
+   *  optional (derived from the private key when missing). */
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_SUBJECT?: string;
 }
 
 interface SessionUser {
@@ -234,8 +251,23 @@ function okList(
   limit: number,
   request: Request,
   env: Env,
+  total?: number,
 ): Response {
-  return json({ ok: true, data, page, limit }, 200, request, env);
+  return json(
+    total === undefined
+      ? { ok: true, data, page, limit }
+      : { ok: true, data, page, limit, total },
+    200,
+    request,
+    env,
+  );
+}
+
+/** The D1 (or in-memory fallback) store for this request, schema + seed ensured. */
+async function storeFor(env: Env): Promise<MuskStore> {
+  const store = getStore(env);
+  await store.ensure();
+  return store;
 }
 
 function parsePagination(url: URL): { page: number; limit: number } {
@@ -290,42 +322,12 @@ function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number }
 }
 
 /* ------------------------------------------------------------------ */
-/* Sample shapes (demo data shape only — replace with DB queries)      */
+/* Live-room / channel / media lists still served from the store     */
+/* (these resources have no D1 table yet — they return honest empty  */
+/* lists until their tables are added; see db/schema.sql)            */
 /* ------------------------------------------------------------------ */
 
-function sampleFeed(page: number, limit: number): unknown[] {
-  void page;
-  void limit;
-  // Shape note: real implementation queries posts joined to users,
-  // communities and poll options, ordered by created_at DESC.
-  return [];
-}
-
-function sampleConversations(): unknown[] {
-  return [];
-}
-
-function samplePosts(): unknown[] {
-  return [];
-}
-
-function sampleCommunities(): unknown[] {
-  return [];
-}
-
 function sampleLiveRooms(): unknown[] {
-  return [];
-}
-
-function sampleNotifications(): unknown[] {
-  return [];
-}
-
-function sampleArticles(): unknown[] {
-  return [];
-}
-
-function sampleEvents(): unknown[] {
   return [];
 }
 
@@ -334,10 +336,6 @@ function sampleChannels(): unknown[] {
 }
 
 function sampleDevApps(): unknown[] {
-  return [];
-}
-
-function sampleTickets(): unknown[] {
   return [];
 }
 
@@ -421,6 +419,8 @@ const DOCS = [
   { method: "GET", path: "/api/admin/reports", auth: "admin" },
   { method: "POST", path: "/api/admin/announcements", auth: "admin" },
   { method: "GET", path: "/api/admin/audit-log", auth: "admin" },
+  { method: "POST", path: "/api/push/subscriptions", auth: "bearer" },
+  { method: "POST", path: "/api/push/send", auth: "admin" },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -454,19 +454,23 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/feed$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const { page, limit } = parsePagination(url);
-      return okList(sampleFeed(page, limit), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listPosts(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
     method: "GET",
     pattern: /^\/api\/conversations$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const user = requireAuth(request, env);
       if (!user) return errorResponse("Authentication required.", 401, request, env);
       const { page, limit } = parsePagination(url);
-      return okList(sampleConversations(), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listConversations(user.id, page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -485,33 +489,31 @@ const routes: Route[] = [
       if (typeof text !== "string" || text.trim().length < 1 || text.length > 5000) {
         return errorResponse("text must be 1-5000 characters.", 400, request, env);
       }
-      // Production: insert into messages (conversation_id, sender_id,
-      // kind, text, reply_to_id) after verifying the sender is a member
-      // of the conversation, then return the created row.
-      return json(
-        {
-          ok: true,
-          data: {
-            id: "00000000-0000-0000-0000-000000000000",
-            conversationId: conversationId.trim(),
-            senderId: user.id,
-            kind: "text",
-            text: text.trim(),
-            createdAt: new Date().toISOString(),
-          },
-        },
-        201,
-        request,
-        env,
-      );
+      const kind = typeof body.value.kind === "string" ? body.value.kind : "text";
+      if (kind !== "text" && kind !== "image" && kind !== "file" && kind !== "voice") {
+        return errorResponse("kind must be text, image, file or voice.", 400, request, env);
+      }
+      const store = await storeFor(env);
+      // The conversation is auto-created (DM with the sender as member)
+      // when the id is unknown, so a first message always has a home.
+      const created = await store.createMessage({
+        conversationId: conversationId.trim(),
+        senderId: user.id,
+        senderName: user.username,
+        text: text.trim(),
+        kind,
+      });
+      return json({ ok: true, data: created }, 201, request, env);
     },
   },
   {
     method: "GET",
     pattern: /^\/api\/posts$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const { page, limit } = parsePagination(url);
-      return okList(samplePosts(), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listPosts(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -526,30 +528,29 @@ const routes: Route[] = [
       if (typeof text !== "string" || text.trim().length < 1 || text.length > 5000) {
         return errorResponse("text must be 1-5000 characters.", 400, request, env);
       }
-      // Production: insert into posts (author_id, text, image_url,
-      // community_id, channel_id) and return the created row.
-      return json(
-        {
-          ok: true,
-          data: {
-            id: "00000000-0000-0000-0000-000000000000",
-            authorId: user.id,
-            text: text.trim(),
-            createdAt: new Date().toISOString(),
-          },
-        },
-        201,
-        request,
-        env,
-      );
+      const imageUrl = optStr(body.value, "imageUrl", 2000);
+      if (imageUrl === "__invalid__") return errorResponse("imageUrl must be at most 2000 characters.", 400, request, env);
+      const communityId = optStr(body.value, "communityId", 128);
+      if (communityId === "__invalid__") return errorResponse("communityId must be at most 128 characters.", 400, request, env);
+      const store = await storeFor(env);
+      const created = await store.createPost({
+        authorId: user.id,
+        authorName: user.username,
+        text: text.trim(),
+        imageUrl: imageUrl ?? undefined,
+        communityId: communityId ?? undefined,
+      });
+      return json({ ok: true, data: created }, 201, request, env);
     },
   },
   {
     method: "GET",
     pattern: /^\/api\/communities$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const { page, limit } = parsePagination(url);
-      return okList(sampleCommunities(), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listCommunities(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -569,19 +570,17 @@ const routes: Route[] = [
       if (description.length > 1000) {
         return errorResponse("description must be at most 1000 characters.", 400, request, env);
       }
-      // Production: insert into communities (owner_id = user.id) and add
-      // the owner to community_members with role 'owner'.
+      const category = optStr(body.value, "category", 100);
+      if (category === "__invalid__") return errorResponse("category must be at most 100 characters.", 400, request, env);
+      const store = await storeFor(env);
+      const created = await store.createCommunity({
+        name: name.trim(),
+        slug: slugify(name.trim()),
+        description,
+        category: category ?? "General",
+      });
       return json(
-        {
-          ok: true,
-          data: {
-            id: "00000000-0000-0000-0000-000000000000",
-            name: name.trim(),
-            description,
-            ownerId: user.id,
-            createdAt: new Date().toISOString(),
-          },
-        },
+        { ok: true, data: { ...created, ownerId: user.id } },
         201,
         request,
         env,
@@ -623,29 +622,33 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/notifications$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const user = requireAuth(request, env);
       if (!user) return errorResponse("Authentication required.", 401, request, env);
       const { page, limit } = parsePagination(url);
-      return okList(sampleNotifications(), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listNotifications(user.id, page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
     method: "GET",
     pattern: /^\/api\/admin\/overview$/,
-    handler: (request, env) => {
+    handler: async (request, env) => {
       const admin = requireAdmin(request, env);
       if (!admin) return errorResponse("Admin access required.", 403, request, env);
-      // Production: aggregate counts from users, posts, reports,
-      // verification_requests and audit_logs.
+      const store = await storeFor(env);
+      const counts = await store.overview();
       return json(
         {
           ok: true,
           data: {
-            users: 0,
-            posts: 0,
-            openReports: 0,
-            pendingVerifications: 0,
+            users: counts.users,
+            posts: counts.posts,
+            openReports: counts.openReports,
+            pendingVerifications: counts.pendingVerifications,
+            openTickets: counts.openTickets,
+            communities: counts.communities,
           },
         },
         200,
@@ -671,17 +674,17 @@ const routes: Route[] = [
       if (announcementBody.length > 5000) {
         return errorResponse("body must be at most 5000 characters.", 400, request, env);
       }
-      // Production: insert into announcements (author_id = admin.id) and
-      // fan out a notification to users who opted into announcements.
+      const store = await storeFor(env);
+      const audit = await store.addAudit(admin.id, "announcement.published", title.trim());
       return json(
         {
           ok: true,
           data: {
-            id: "00000000-0000-0000-0000-000000000000",
+            id: audit.id,
             authorId: admin.id,
             title: title.trim(),
             body: announcementBody,
-            createdAt: new Date().toISOString(),
+            createdAt: audit.createdAt,
           },
         },
         201,
@@ -693,12 +696,13 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/admin\/audit-log$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const admin = requireAdmin(request, env);
       if (!admin) return errorResponse("Admin access required.", 403, request, env);
       const { page, limit } = parsePagination(url);
-      // Production: select from audit_logs ordered by created_at DESC.
-      return okList([], page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listAuditLog(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -724,9 +728,11 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/articles$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const { page, limit } = parsePagination(url);
-      return okList(sampleArticles(), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listArticles(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -743,20 +749,31 @@ const routes: Route[] = [
       if (content === null) return errorResponse("body must be 1-50000 characters.", 400, request, env);
       const excerpt = optStr(body.value, "excerpt", 500);
       if (excerpt === "__invalid__") return errorResponse("excerpt must be at most 500 characters.", 400, request, env);
-      // Production: insert into articles (author_id = user.id, slug from
-      // title, status 'draft' unless published) and return the created row.
-      return json(
-        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", authorId: user.id, title, excerpt: excerpt ?? content.slice(0, 140), body: content, status: "draft", views: 0, createdAt: new Date().toISOString() } },
-        201, request, env,
-      );
+      const status = body.value.status;
+      if (status !== undefined && status !== "draft" && status !== "published" && status !== "scheduled") {
+        return errorResponse("status must be draft, published or scheduled.", 400, request, env);
+      }
+      const store = await storeFor(env);
+      const created = await store.createArticle({
+        authorId: user.id,
+        authorName: user.username,
+        slug: `${slugify(title)}-${Date.now().toString(36)}`,
+        title,
+        excerpt: excerpt ?? content.slice(0, 140),
+        body: content,
+        status: typeof status === "string" ? status : "draft",
+      });
+      return json({ ok: true, data: created }, 201, request, env);
     },
   },
   {
     method: "GET",
     pattern: /^\/api\/events$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const { page, limit } = parsePagination(url);
-      return okList(sampleEvents(), page, limit, request, env);
+      const store = await storeFor(env);
+      const { rows, total } = await store.listEvents(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -775,11 +792,18 @@ const routes: Route[] = [
       if (new Date(endAt).getTime() < new Date(startAt).getTime()) return errorResponse("endAt must not be before startAt.", 400, request, env);
       const description = optStr(body.value, "description", 5000);
       if (description === "__invalid__") return errorResponse("description must be at most 5000 characters.", 400, request, env);
-      // Production: insert into events (host_id = user.id) and return it.
-      return json(
-        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", hostId: user.id, title, description: description ?? "", startAt, endAt, rsvpIds: [user.id], createdAt: new Date().toISOString() } },
-        201, request, env,
-      );
+      const location = optStr(body.value, "location", 200);
+      if (location === "__invalid__") return errorResponse("location must be at most 200 characters.", 400, request, env);
+      const store = await storeFor(env);
+      const created = await store.createEvent({
+        hostId: user.id,
+        title,
+        description: description ?? "",
+        location: location ?? "",
+        startAt,
+        endAt,
+      });
+      return json({ ok: true, data: created }, 201, request, env);
     },
   },
   {
@@ -865,11 +889,14 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/tickets$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const user = requireAuth(request, env);
       if (!user) return errorResponse("Authentication required.", 401, request, env);
       const { page, limit } = parsePagination(url);
-      return okList(sampleTickets(), page, limit, request, env);
+      const store = await storeFor(env);
+      // Admins see every ticket; regular users see only their own.
+      const { rows, total } = await store.listTickets(user.role === "admin" ? null : user.id, page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -886,11 +913,9 @@ const routes: Route[] = [
       if (text === null) return errorResponse("body must be 1-5000 characters.", 400, request, env);
       const category = optStr(body.value, "category", 50) ?? "general";
       if (category === "__invalid__") return errorResponse("category must be at most 50 characters.", 400, request, env);
-      // Production: insert into support_tickets + ticket_messages.
-      return json(
-        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", userId: user.id, subject, category, status: "open", priority: "normal", createdAt: new Date().toISOString() } },
-        201, request, env,
-      );
+      const store = await storeFor(env);
+      const created = await store.createTicket({ userId: user.id, subject, category, body: text });
+      return json({ ok: true, data: created }, 201, request, env);
     },
   },
   {
@@ -905,10 +930,16 @@ const routes: Route[] = [
       if (!body.ok) return errorResponse(body.error, 400, request, env);
       const text = reqStr(body.value, "text", 5000);
       if (text === null) return errorResponse("text must be 1-5000 characters.", 400, request, env);
-      // Production: verify the caller owns the ticket or is staff, then
-      // insert into ticket_messages and move an open ticket to in_progress.
+      const store = await storeFor(env);
+      const ticket = await store.getTicket(ticketId);
+      if (!ticket) return errorResponse("Ticket not found.", 404, request, env);
+      if (ticket.userId !== user.id && user.role !== "admin" && user.role !== "support") {
+        return errorResponse("You do not have access to this ticket.", 403, request, env);
+      }
+      const reply = await store.addTicketReply(ticketId, user.id, text);
+      if (!reply) return errorResponse("Ticket not found.", 404, request, env);
       return json(
-        { ok: true, data: { id: "00000000-0000-0000-0000-000000000000", ticketId, authorId: user.id, text, createdAt: new Date().toISOString() } },
+        { ok: true, data: { id: reply.id, ticketId, authorId: user.id, text: reply.text, createdAt: reply.createdAt } },
         201, request, env,
       );
     },
@@ -954,13 +985,16 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/admin\/users$/,
-    handler: (request, env, url) => {
+    handler: async (request, env, url) => {
       const admin = requireAdmin(request, env);
       if (!admin) return errorResponse("Admin access required.", 403, request, env);
       const { page, limit } = parsePagination(url);
-      // Production: select id, username, email, display_name, role, status,
-      // verified, created_at from users ordered by created_at DESC.
-      return okList([], page, limit, request, env);
+      const store = await storeFor(env);
+      // Users are derived from real activity in D1 (post authors,
+      // message senders, ticket owners). There is no users table in the
+      // D1 schema yet, so an empty store honestly returns an empty list.
+      const { rows, total } = await store.listAdminUsers(page, limit);
+      return okList(rows, page, limit, request, env, total);
     },
   },
   {
@@ -970,8 +1004,52 @@ const routes: Route[] = [
       const admin = requireAdmin(request, env);
       if (!admin) return errorResponse("Admin access required.", 403, request, env);
       const { page, limit } = parsePagination(url);
-      // Production: select from reports ordered by created_at DESC.
-      return okList([], page, limit, request, env);
+      // No reports table exists in the D1 schema yet — an empty list is
+      // the honest answer until report rows are stored.
+      return okList([], page, limit, request, env, 0);
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/push\/subscriptions$/,
+    handler: async (request, env) => {
+      const user = requireAuth(request, env);
+      if (!user) return errorResponse("Authentication required.", 401, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const store = await storeFor(env);
+      try {
+        const saved = await storePushSubscription(store, { ...body.value, userId: user.id });
+        return json({ ok: true, data: saved }, 201, request, env);
+      } catch (err) {
+        return errorResponse(err instanceof Error ? err.message : "Invalid push subscription.", 400, request, env);
+      }
+    },
+  },
+  {
+    method: "POST",
+    pattern: /^\/api\/push\/send$/,
+    handler: async (request, env) => {
+      const admin = requireAdmin(request, env);
+      if (!admin) return errorResponse("Admin access required.", 403, request, env);
+      const body = await parseJsonBody(request);
+      if (!body.ok) return errorResponse(body.error, 400, request, env);
+      const title = reqStr(body.value, "title", 200);
+      if (title === null) return errorResponse("title must be 1-200 characters.", 400, request, env);
+      const pushBody = reqStr(body.value, "body", 5000);
+      if (pushBody === null) return errorResponse("body must be 1-5000 characters.", 400, request, env);
+      const userId = typeof body.value.userId === "string" && body.value.userId.trim() !== "" ? body.value.userId.trim() : undefined;
+      const store = await storeFor(env);
+      const result = await sendPush(env, store, userId, { title, body: pushBody });
+      if (result.status === 501) {
+        return errorResponse(result.error ?? "Push delivery not configured.", 501, request, env);
+      }
+      if (result.status === 500) {
+        return errorResponse(result.error ?? "Push delivery failed.", 500, request, env);
+      }
+      // Never claims sent when it failed: sent/failed come from the
+      // actual per-subscription delivery attempts.
+      return json({ ok: result.ok, sent: result.sent, failed: result.failed, errors: result.errors }, 200, request, env);
     },
   },
 ];

@@ -62,11 +62,13 @@ export function Label({ children, htmlFor }: { children: React.ReactNode; htmlFo
   return <label htmlFor={htmlFor} className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-textgrey dark:text-slate-400">{children}</label>
 }
 
-export function Badge({ children, tone = 'violet', className }: { children: React.ReactNode; tone?: 'violet' | 'cyan' | 'green' | 'amber' | 'rose' | 'slate'; className?: string }) {
-  // Legacy tone names kept so existing pages keep compiling; both map to the navy/royal system.
+export function Badge({ children, tone = 'royal', className }: { children: React.ReactNode; tone?: 'royal' | 'lightblue' | 'green' | 'amber' | 'rose' | 'slate'; className?: string }) {
+  // Tones are named for the navy/royal design system: 'royal' is the
+  // royal-blue tint, 'lightblue' the pale-blue tint. (The old tone names
+  // 'violet' and 'cyan' were renamed to these — same rendered colours.)
   const tones = {
-    violet: 'bg-royal/10 text-royal dark:bg-royal/20 dark:text-blue-300',
-    cyan: 'bg-lightblue text-navy-800 dark:bg-navy-800 dark:text-blue-200',
+    royal: 'bg-royal/10 text-royal dark:bg-royal/20 dark:text-blue-300',
+    lightblue: 'bg-lightblue text-navy-800 dark:bg-navy-800 dark:text-blue-200',
     green: 'bg-success/10 text-success dark:text-emerald-400',
     amber: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
     rose: 'bg-rose-500/10 text-rose-700 dark:text-rose-400',

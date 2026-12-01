@@ -118,11 +118,15 @@ Applies to the demo build in this repo (frontend in `src/`, Worker skeleton in
 2. **HTTP-only cookies.** Do not store session tokens in `localStorage` (XSS
    can read it). Use `HttpOnly`, `Secure`, `SameSite` cookies issued by the
    Worker.
-3. **Real Postgres via Hyperdrive.** Apply `db/schema.sql` (or the versioned
+3. **Real Postgres via Hyperdrive — or D1.** Apply `db/schema.sql` (or the versioned
    migrations) to a hosted Postgres, bind `DATABASE_URL` through a Hyperdrive
    binding, and replace the Worker's `validateSession` and sample list
    handlers with real queries. Keep the `CHECK` constraints as the validation
-   backstop.
+   backstop. The alternative named in `worker/src/index.ts` is Cloudflare
+   D1: create it with `wrangler d1 create musk-db` and paste the returned id
+   into `wrangler.toml` under `[[d1_databases]]` (no such binding exists in
+   `wrangler.toml` yet). Whichever store is chosen, create it and paste the
+   id before the first real deploy — see §8.
 4. **Secrets in Workers secrets only.** `JWT_SECRET`, `ADMIN_SETUP_TOKEN`,
    `OPENROUTER_API_KEY`, `DATABASE_URL`, R2 keys, VAPID keys — set with
    `wrangler secret put <NAME>`; never commit them, never ship them in the
@@ -138,13 +142,30 @@ Applies to the demo build in this repo (frontend in `src/`, Worker skeleton in
    validate content type and size server-side.
 7. **Realtime via Durable Objects.** Finish `worker/src/rooms.ts` (WebSocket
    presence/chat) and point the frontend at it instead of simulated rooms;
-   add a real push service (VAPID keys) for notifications.
-8. **Payments via a real provider.** Integrate Stripe (or equivalent) with
-   server-side webhook verification before charging; never trust plan state
-   from the client.
-9. **Security headers + edge rate limiting.** Add Cloudflare edge rate-limit
-   rules (the Worker's in-memory 100 req/min is per-isolate), CSP, and
-   `X-Content-Type-Options` / `Referrer-Policy` headers on Pages + Worker.
+   add a real push service (VAPID keys) for notifications — see §9 and §10.
+   Set the keys explicitly: `wrangler secret put VAPID_PRIVATE_KEY` for the
+   private key, and `VITE_VAPID_PUBLIC_KEY` in the Pages environment
+   variables for the public key. No push delivery exists until both are set.
+8. **Create the Cloudflare resources before the first deploy.** R2 bucket
+   `musk-media` (`wrangler r2 bucket create musk-media`), queue `musk-jobs`
+   (`wrangler queues create musk-jobs`), and either a Hyperdrive config
+   (`wrangler hyperdrive create musk-db --connection-string "$DATABASE_URL"`,
+   paste the id into `wrangler.toml`) or a D1 database (`wrangler d1 create
+   musk-db`, paste the id into `wrangler.toml` `[[d1_databases]]`). The
+   Worker deploy binds these names; a missing resource fails the deploy or
+   leaves the Worker serving empty data.
+9. **Rotate the admin setup token.** `ADMIN_SETUP_TOKEN` is a one-time
+   token for first-admin provisioning (`wrangler secret put
+   ADMIN_SETUP_TOKEN`). After the first admin exists, rotate it (set a new
+   random value) or remove it — a leaked setup token lets anyone create an
+   admin. Set `JWT_SECRET` to a long random value at the same time, and keep
+   `DEMO_MODE="false"` in every deployed environment.
+10. **Security headers + edge rate limiting.** Add Cloudflare edge rate-limit
+    rules (the Worker's in-memory 100 req/min is per-isolate), CSP, and
+    `X-Content-Type-Options` / `Referrer-Policy` headers on Pages + Worker.
+11. **Payments via a real provider.** Integrate Stripe (or equivalent) with
+    server-side webhook verification before charging; never trust plan state
+    from the client.
 
 ## 7. Environment variables
 
@@ -153,3 +174,86 @@ production: `DATABASE_URL`, `JWT_SECRET`, `ADMIN_SETUP_TOKEN`,
 `OPENROUTER_API_KEY` (server-side), R2 credentials, VAPID keys. Copy
 `.env.example` to `.env` for local values; never commit a real `.env`
 (it is gitignored).
+
+## 8. D1-backed Worker (when D1 is the chosen store)
+
+- **Status: not wired.** `worker/src/index.ts` names Cloudflare D1 as an
+  alternative to Postgres-via-Hyperdrive, but no `[[d1_databases]]`
+  binding exists in `wrangler.toml` yet and the Worker returns
+  sample-shaped data. Do not claim D1 is live until the binding exists,
+  the id is pasted, and a query has been observed against it.
+- **Data at rest.** D1 is SQLite on Cloudflare's storage; data at rest is
+  encrypted by the platform. That does not make application-level
+  protection unnecessary: passwords must still be slow hashes (bcrypt /
+  argon2 / scrypt — see §6.1), API keys stored as hashes only
+  (`api_keys.key_hash`), and refresh tokens stored as hashes in the
+  `sessions` table, never plaintext.
+- **Per-route auth.** The same rules apply whichever store backs the
+  Worker: every route checks the session before touching the database
+  (`validateSession` in `worker/src/index.ts`), admin routes require a
+  session whose role is `admin` and return `403` otherwise, and writes
+  are validated (lengths, types, known scopes) before any query runs.
+  A D1 binding changes where the data lives, not who may read it — never
+  add a route that queries D1 without going through the session check.
+- **Least privilege.** The Worker is the only writer: D1 is never exposed
+  to the browser, and the frontend must never receive a D1 credential or
+  connection string. Migrations (`db/migrations/`) are applied with
+  `wrangler d1 migrations apply` / `wrangler d1 execute` from a trusted
+  machine, never from client code.
+- **Backups.** D1 has no automatic user-managed backup in this setup:
+  export the data (`wrangler d1 export`) on a schedule before any
+  destructive migration, and test restoring it.
+
+## 9. WebRTC signalling (calls and live rooms)
+
+- **Status: demo-only.** Calls use local `getUserMedia` only; there is no
+  signalling server and no `RTCPeerConnection` in the repo. Live rooms
+  have a Durable Object transport (`worker/src/rooms.ts`) that is not yet
+  wired to the frontend.
+- **Room codes are not secrets.** A live-room id / join code is an
+  address, not a credential: anyone who has the code can join the room
+  (the Durable Object forwards WebSocket upgrades by room id with no
+  membership check today). Rooms are public to join by design in this
+  build — never share a room code expecting it to stay private, and never
+  discuss sensitive matters in a room whose code has been shared widely.
+- **Private rooms need session checks before forwarding.** Before any
+  room becomes members-only, enforce the session in the Worker route
+  (`GET /api/live/:id/ws`) before forwarding to the Durable Object:
+  verify the Bearer token, load the room's membership (host / speaker /
+  audience) from the database, and reject non-members with `403`. The
+  Durable Object itself must not become the authorisation layer — it
+  cannot verify JWTs against the sessions table on its own.
+- **Media is peer-to-peer.** Signalling carries only session descriptions
+  and ICE candidates, never audio/video. Do not log SDP or ICE candidates
+  (they can contain local IP addresses), and require DTLS-SRTP (the
+  WebRTC default) — never send media over plain RTP.
+- **TURN credentials are short-lived.** When TURN is added for strict
+  NATs, issue time-limited credentials from the Worker to authenticated
+  users only; never ship a long-lived TURN username/credential in the
+  frontend bundle.
+
+## 10. Web Push (VAPID)
+
+- **Status: not configured.** No VAPID keys exist, no push subscription is
+  stored, and notifications are seeded in-app data only.
+- **Keys.** Web Push uses a VAPID key pair: the **private key**
+  (`VAPID_PRIVATE_KEY`) is a Worker secret only — set with
+  `wrangler secret put VAPID_PRIVATE_KEY`, never in the repo, never in
+  the frontend bundle, never in Pages environment variables, never in
+  `localStorage`. The **public key** (`VITE_VAPID_PUBLIC_KEY`) is
+  public-safe by design and is the only push value the frontend may hold
+  (Pages env, see `.env.example`).
+- **Subscriptions are stored server-side.** A push subscription (endpoint
+  + keys) lets the server wake a browser, so it is sensitive: store
+  subscriptions in the database, tied to the owning user, and never expose
+  one user's subscriptions to another user. The Worker must check the
+  session before returning or deleting a subscription, and must delete
+  subscriptions the push service reports as expired/gone (`410`).
+- **Rotation.** If the private key leaks, generate a new VAPID pair,
+  rotate the Worker secret, update `VITE_VAPID_PUBLIC_KEY`, and expect
+  existing subscriptions to stop working until users re-subscribe — that
+  is the correct failure mode, not a reason to keep a leaked key.
+- **Content.** Never put message text, names, or other personal content in
+  a push payload unless it is encrypted for the subscriber; send a minimal
+  "you have a new message" signal and let the app fetch the content over
+  an authenticated request.
