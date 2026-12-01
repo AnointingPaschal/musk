@@ -20,7 +20,7 @@
  * flashes the feed back to skeletons.
  */
 
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useStore } from './store'
 import { useUiStore } from './uiStore'
 import {
@@ -59,17 +59,27 @@ async function liveOrDemo<T>(live: () => Promise<T>, demo: () => Promise<T>): Pr
 
 export type FeedTab = NonNullable<FeedQueryOptions['tab']>
 
+/**
+ * The feed is paginated (50 per page) so a database with ~1,000 posts is
+ * fully browsable: the Feed page flattens the pages and offers "Load more".
+ * The demo branch returns the whole local feed as a single page.
+ */
 export function useFeedPosts(opts: { tab?: FeedTab; q?: string } = {}) {
   const { state, me } = useStore()
   const apiStatus = useUiStore((s) => s.apiStatus)
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ['feed', apiStatus, opts.tab ?? 'foryou', opts.q ?? '', postsSignature(state.posts)],
-    queryFn: () =>
+    queryFn: ({ pageParam = 1 }) =>
       liveOrDemo(
-        async () => (await api.feed.list({ tab: opts.tab, q: opts.q })).data,
-        () => demoFetchFeed(state, { tab: opts.tab, q: opts.q, meId: me?.id ?? null }),
+        async () => api.feed.list({ tab: opts.tab, q: opts.q, page: pageParam, limit: 50 }),
+        async () => {
+          const data = await demoFetchFeed(state, { tab: opts.tab, q: opts.q, meId: me?.id ?? null })
+          return { ok: true as const, data, page: 1, limit: data.length, total: data.length }
+        },
       ),
-    placeholderData: (prev: Post[] | undefined) => prev,
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.page * lastPage.limit < lastPage.total ? lastPage.page + 1 : undefined),
+    placeholderData: (prev) => prev,
   })
 }
 

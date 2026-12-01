@@ -349,6 +349,9 @@ export default function FeedPage() {
   const feedQuery = useFeedPosts({ tab, q: q || undefined })
   const loading = feedQuery.isPending
   const feedError = feedQuery.isError
+  /** All loaded pages flattened — the feed is paginated (50/page). */
+  const allPosts = useMemo(() => feedQuery.data?.pages.flatMap((pg) => pg.data) ?? [], [feedQuery.data])
+  const totalPosts = feedQuery.data?.pages.length ? feedQuery.data.pages[feedQuery.data.pages.length - 1].total : 0
   const [composerOpen, setComposerOpen] = useState(false)
   const [text, setText] = useState('')
   const [images, setImages] = useState<ComposerImage[]>([])
@@ -395,7 +398,7 @@ export default function FeedPage() {
 
   const posts = useMemo(() => {
     if (!me) return []
-    let list = [...(feedQuery.data ?? [])].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
+    let list = [...allPosts].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
     if (tab === 'following') list = list.filter((p) => p.authorId === me.id || me.following.includes(p.authorId))
     if (tab === 'communities') list = list.filter((p) => !!p.communityId)
     if (tab === 'latest') list = [...list]
@@ -411,12 +414,12 @@ export default function FeedPage() {
       })
     }
     return list
-  }, [feedQuery.data, state.users, tab, q, me, showReposts, mediaOnly, metaMap])
+  }, [allPosts, state.users, tab, q, me, showReposts, mediaOnly, metaMap])
 
   const pinnedPosts = useMemo(() => {
     if (!me) return []
-    return state.pinnedPostIds.map((id) => (feedQuery.data ?? []).find((p) => p.id === id)).filter((p): p is Post => !!p)
-  }, [state.pinnedPostIds, feedQuery.data, me])
+    return state.pinnedPostIds.map((id) => allPosts.find((p) => p.id === id)).filter((p): p is Post => !!p)
+  }, [state.pinnedPostIds, allPosts, me])
 
   // "Trending posts" (this label is deliberate — never "Trending topics")
   // is derived from the ONE shared helper getTrendingHashtags
@@ -425,12 +428,12 @@ export default function FeedPage() {
   // trending tag, falling back to the most-liked posts overall when no
   // post carries a trending tag yet.
   const trending = useMemo(() => {
-    const posts = feedQuery.data ?? []
+    const posts = allPosts
     const topTags = new Set(getTrendingHashtags(posts, 5).map((t) => t.tag.slice(1)))
     const tagged = posts.filter((p) => extractHashtags(p.text).some((t) => topTags.has(t)))
     const pool = tagged.length > 0 ? tagged : posts
     return [...pool].sort((a, b) => b.likes.length - a.likes.length).slice(0, 3)
-  }, [feedQuery.data])
+  }, [allPosts])
   const suggestions = useMemo(() => {
     if (!me) return []
     return state.users.filter((u) => u.id !== me.id && !me.following.includes(u.id) && u.status === 'active').slice(0, 3)
@@ -790,6 +793,23 @@ export default function FeedPage() {
             ))
           )}
         </div>
+
+        {!loading && !feedError && posts.length > 0 && (
+          <div className="mt-5 text-center">
+            {(tab === 'foryou' || tab === 'latest') && totalPosts > 0 && (
+              <p className="mb-2 text-sm text-slate-500 dark:text-slate-400">
+                Showing {posts.length} of {totalPosts.toLocaleString()} posts
+              </p>
+            )}
+            {feedQuery.hasNextPage ? (
+              <Btn variant="outline" onClick={() => void feedQuery.fetchNextPage()} disabled={feedQuery.isFetchingNextPage}>
+                {feedQuery.isFetchingNextPage ? 'Loading…' : 'Load more posts'}
+              </Btn>
+            ) : (
+              allPosts.length > 50 && <p className="text-sm text-slate-500 dark:text-slate-400">You&rsquo;ve reached the end of the feed.</p>
+            )}
+          </div>
+        )}
       </div>
 
       <aside className="hidden space-y-4 lg:block">
