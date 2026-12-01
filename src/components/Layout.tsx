@@ -140,7 +140,7 @@ export default function Layout() {
   return (
     <div className="min-h-screen">
       {/* Left sidebar — X-style: 250px on lg+, icons-only 76px on md–lg and when collapsed */}
-      <aside className={cx('fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:flex', collapsed ? 'w-[76px]' : 'w-[76px] lg:w-[250px]')}>
+      <aside className={cx('fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:flex', collapsed ? 'w-[76px]' : 'w-[76px] lg:w-[264px]')}>
         <div className={cx('flex pt-4', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-center px-3 lg:justify-between lg:px-5')}>
           <span className={collapsed ? 'hidden' : 'hidden lg:block'}><Logo /></span>
           <span className={collapsed ? 'block' : 'block lg:hidden'}><Logo size={36} withWordmark={false} /></span>
@@ -154,7 +154,7 @@ export default function Layout() {
           </button>
         </div>
 
-        <nav className="mt-4 flex-1 space-y-1 overflow-y-auto px-2 pb-2 lg:px-3" aria-label="Main">
+        <nav className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2 lg:px-3" aria-label="Main">
           {visibleNav.map((item) => (
             <NavLink
               key={item.to}
@@ -162,7 +162,7 @@ export default function Layout() {
               end={item.end}
               title={navLabel(state.language, item.key)}
               className={({ isActive }) => cx(
-                'relative flex items-center gap-4 rounded-full px-3 py-3 text-xl font-medium transition-colors',
+                'relative flex items-center gap-3 rounded-full px-2.5 py-2.5 text-[19px] font-medium transition-colors',
                 iconOnly(),
                 isActive
                   ? 'font-bold text-navy-900 dark:text-white'
@@ -184,7 +184,7 @@ export default function Layout() {
               to="/admin"
               title="Admin Portal"
               className={({ isActive }) => cx(
-                'mt-2 flex items-center gap-4 rounded-full border border-border px-3 py-3 text-xl font-semibold text-navy-900 dark:border-navy-700 dark:text-white',
+                'mt-2 flex items-center gap-3 rounded-full border border-border px-2.5 py-2.5 text-[19px] font-semibold text-navy-900 dark:border-navy-700 dark:text-white',
                 iconOnly(),
                 isActive ? 'bg-lightblue dark:bg-navy-800' : 'hover:bg-mist dark:hover:bg-navy-800',
               )}
@@ -203,7 +203,7 @@ export default function Layout() {
             </button>
           ) : (
             <>
-              <button onClick={openComposer} className="hidden w-full items-center justify-center gap-2 rounded-full bg-navy-900 py-3.5 text-xl font-bold text-white shadow-lift transition-colors hover:bg-navy-800 lg:flex">
+              <button onClick={openComposer} className="hidden w-full items-center justify-center gap-2 rounded-full bg-navy-900 py-3 text-[19px] font-bold text-white shadow-lift transition-colors hover:bg-navy-800 lg:flex">
                 <Plus size={22} /> Post
               </button>
               <button onClick={openComposer} title="Post" aria-label="Post" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-navy-900 text-white shadow-lift transition-colors hover:bg-navy-800 lg:hidden">
