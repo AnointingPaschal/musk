@@ -149,10 +149,10 @@ export function NavItemLink({ item, collapsed, badgeCount, forceLabels = false }
       title={item.label}
       className={({ isActive }) =>
         cx(
-          'relative flex items-center gap-3 rounded-full px-2.5 py-2 text-[19px] font-medium transition-colors',
+          'relative flex items-center gap-3 rounded-full px-2.5 py-2 text-[15px] font-normal transition-colors',
           forceLabels ? 'justify-start' : collapsed ? 'justify-center' : 'justify-center lg:justify-start',
           isActive
-            ? 'font-bold text-navy-900 dark:text-white'
+            ? 'bg-lightblue font-medium text-navy-900 dark:bg-navy-800 dark:text-white'
             : 'text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800',
         )
       }
@@ -160,7 +160,7 @@ export function NavItemLink({ item, collapsed, badgeCount, forceLabels = false }
       {({ isActive }) => (
         <>
           {isActive && <span className="absolute left-0 top-1/2 h-6 w-[3px] -translate-y-1/2 rounded-full bg-royal" aria-hidden="true" />}
-          <item.icon size={24} className={cx('shrink-0', isActive ? 'text-royal' : undefined)} />
+          <item.icon size={20} className={cx('shrink-0', isActive ? 'text-royal' : undefined)} />
           <span className={cx('min-w-0 truncate', labelCls)}>{item.label}</span>
           {badgeCount > 0 &&
             (collapsed && !forceLabels ? (
@@ -248,7 +248,7 @@ export default function LeftSidebar() {
               <button
                 onClick={() => toggleGroup(group.id)}
                 aria-expanded={!isCollapsed}
-                className="hidden w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-textgrey transition-colors hover:bg-mist hover:text-navy-900 lg:flex dark:text-slate-400 dark:hover:bg-navy-800 dark:hover:text-white"
+                className="hidden w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-[11px] font-medium uppercase tracking-[0.12em] text-textgrey transition-colors hover:bg-mist hover:text-navy-900 lg:flex dark:text-slate-400 dark:hover:bg-navy-800 dark:hover:text-white"
               >
                 {group.label}
                 <ChevronDown size={15} className={cx('transition-transform', isCollapsed && '-rotate-90')} />
@@ -314,7 +314,7 @@ export default function LeftSidebar() {
             <button onClick={() => navigate('/profile')} title={me?.displayName ?? 'Profile'} className="flex min-w-0 flex-1 items-center gap-3 rounded-full px-2 py-2 text-left transition-colors hover:bg-mist dark:hover:bg-navy-800">
               <Avatar user={me} size={40} showOnline />
               <span className={cx('min-w-0 flex-1', labelCls)}>
-                <span className="flex items-center gap-1 truncate text-[15px] font-bold leading-tight">
+                <span className="flex items-center gap-1 truncate text-[15px] font-medium leading-tight">
                   {me?.displayName}
                   {me?.verified && <VerifiedBadge size={14} />}
                 </span>

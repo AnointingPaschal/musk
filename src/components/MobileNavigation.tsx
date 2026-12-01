@@ -27,7 +27,7 @@ export function MobileTopHeader({ onOpenDrawer }: { onOpenDrawer: () => void }) 
   const navigate = useNavigate()
   const unread = state.notifications.filter((n) => n.userId === me?.id && !n.read).length
   return (
-    <header className="sticky top-0 z-30 flex items-center gap-1 border-b border-border bg-white px-3 py-2.5 dark:border-navy-700 dark:bg-navy-950 md:hidden">
+    <header className="fixed inset-x-0 top-0 z-30 flex items-center gap-1 border-b border-border bg-white px-3 py-2.5 dark:border-navy-700 dark:bg-navy-950 md:hidden">
       <button onClick={onOpenDrawer} aria-label="Open navigation menu" className="rounded-full p-2 text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800">
         <Menu size={21} />
       </button>
@@ -126,8 +126,8 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
       <button aria-label="Close navigation menu" className="absolute inset-0 bg-navy-950/60" onClick={onClose} />
-      <div className="absolute inset-y-0 left-0 flex w-[300px] max-w-[85vw] flex-col overflow-y-auto bg-white shadow-lift dark:bg-navy-950">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3 dark:border-navy-700">
+      <div className="absolute inset-y-0 left-0 flex w-[300px] max-w-[85vw] flex-col bg-white shadow-lift dark:bg-navy-950">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3 dark:border-navy-700">
           <Logo size={30} />
           <button onClick={onClose} aria-label="Close navigation menu" className="rounded-full p-2 text-slate-500 hover:bg-mist dark:hover:bg-navy-800">
             <X size={20} />
@@ -135,15 +135,15 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
         </div>
         <button
           onClick={() => { onClose(); navigate('/profile') }}
-          className="flex items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-mist dark:hover:bg-navy-800"
+          className="flex shrink-0 items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-mist dark:hover:bg-navy-800"
         >
           <Avatar user={me} size={40} showOnline />
           <span className="min-w-0">
-            <span className="block truncate text-[15px] font-bold">{me?.displayName}</span>
+            <span className="block truncate text-[15px] font-medium">{me?.displayName}</span>
             <span className="block truncate text-sm text-textgrey">@{me?.username}</span>
           </span>
         </button>
-        <nav className="min-h-0 flex-1 space-y-0.5 px-3 pb-4" aria-label="Main">
+        <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3 pb-4" aria-label="Main">
           {visible(TOP_NAV_ITEMS).map((item) => (
             <span key={item.to} onClick={onClose} className="block">
               <NavItemLink item={item} collapsed={false} badgeCount={badgeFor(item.to)} forceLabels />
@@ -154,7 +154,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
             if (items.length === 0) return null
             return (
               <div key={group.id} className="pt-3">
-                <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-[0.12em] text-textgrey dark:text-slate-400">{group.label}</p>
+                <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.12em] text-textgrey dark:text-slate-400">{group.label}</p>
                 {items.map((item) => (
                   <span key={`${group.id}:${item.to}:${item.label}`} onClick={onClose} className="block">
                     <NavItemLink item={item} collapsed={false} badgeCount={badgeFor(item.to)} forceLabels />

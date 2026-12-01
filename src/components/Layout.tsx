@@ -49,7 +49,7 @@ export default function Layout() {
         className="fixed inset-y-0 right-0 z-40 hidden w-[300px] border-l border-border bg-white px-4 py-5 dark:border-navy-700 dark:bg-navy-950 lg:flex"
       />
 
-      <div className={cx('md:pl-[76px]', collapsed ? '' : 'lg:pl-[264px]', 'lg:pr-[300px]')}>
+      <div className={cx('pt-[53px] md:pt-0', 'md:pl-[76px]', collapsed ? '' : 'lg:pl-[264px]', 'lg:pr-[300px]')}>
         {/* Demo banner — only when the app is NOT live on the Worker API.
             When live it is hidden entirely: showing "Demo mode" on a live
             app misleads users into thinking nothing changed. */}
