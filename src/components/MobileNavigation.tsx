@@ -2,6 +2,7 @@ import React from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { Bell, Compass, Home, Menu, MessageCircle, Plus, Search, User, X } from 'lucide-react'
 import { useStore } from '../lib/store'
+import { useApiStatus } from '../lib/uiStore'
 import { Logo, Avatar } from './ui'
 import { NAV_GROUPS, TOP_NAV_ITEMS, NavItemLink } from './LeftSidebar'
 import { cx } from '../lib/utils'
@@ -22,6 +23,7 @@ const BOTTOM_NAV = [
 
 export function MobileTopHeader({ onOpenDrawer }: { onOpenDrawer: () => void }) {
   const { state, me } = useStore()
+  const apiStatus = useApiStatus()
   const navigate = useNavigate()
   const unread = state.notifications.filter((n) => n.userId === me?.id && !n.read).length
   return (
@@ -30,6 +32,13 @@ export function MobileTopHeader({ onOpenDrawer }: { onOpenDrawer: () => void }) 
         <Menu size={21} />
       </button>
       <Link to="/home" aria-label="MUSK home" className="shrink-0"><Logo size={30} withWordmark={false} /></Link>
+      {/* Mobile offline indicator — the desktop pill lives in the md+ header,
+          so without this a phone user has no way to tell live from demo. */}
+      {apiStatus === 'offline' && (
+        <span className="ml-1 shrink-0 rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400" title="The Worker API could not be reached, so this page is showing demo data.">
+          Offline
+        </span>
+      )}
       <div className="ml-auto flex items-center gap-1">
         <button onClick={() => navigate('/search')} aria-label="Search" className="rounded-full p-2 text-slate-600 hover:bg-mist dark:text-slate-300 dark:hover:bg-navy-800">
           <Search size={20} />

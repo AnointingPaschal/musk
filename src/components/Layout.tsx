@@ -50,10 +50,16 @@ export default function Layout() {
       />
 
       <div className={cx('md:pl-[76px]', collapsed ? '' : 'lg:pl-[264px]', 'lg:pr-[300px]')}>
-        {/* Demo banner — slim strip ABOVE the sticky header so it scrolls away and never covers headings */}
-        <div className="border-b border-border bg-lightblue px-4 py-1.5 text-center text-[11px] font-medium text-navy-800 dark:border-navy-700 dark:bg-navy-800 dark:text-slate-300">
-          Demo mode — sample data, no real accounts yet. Sign in with the demo credentials on the login screen.
-        </div>
+        {/* Demo banner — only when the app is NOT live on the Worker API.
+            When live it is hidden entirely: showing "Demo mode" on a live
+            app misleads users into thinking nothing changed. */}
+        {apiStatus !== 'live' && (
+          <div className="border-b border-border bg-lightblue px-4 py-1.5 text-center text-[11px] font-medium text-navy-800 dark:border-navy-700 dark:bg-navy-800 dark:text-slate-300">
+            {apiStatus === 'offline'
+              ? 'Offline demo data — the Worker API could not be reached, so this page is showing demo data.'
+              : 'Demo mode — sample data, no real accounts yet. Sign in with the demo credentials on the login screen.'}
+          </div>
+        )}
         {/* Top bar — desktop only; MobileNavigation owns the mobile header */}
         <header className="sticky top-0 z-30 hidden border-b border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:block">
           <div className="mx-auto flex w-full max-w-[680px] items-center gap-3 px-4 py-3">
