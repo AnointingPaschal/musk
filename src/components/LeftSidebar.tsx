@@ -149,7 +149,7 @@ export function NavItemLink({ item, collapsed, badgeCount, forceLabels = false }
       title={item.label}
       className={({ isActive }) =>
         cx(
-          'relative flex items-center gap-3 rounded-full px-2.5 py-2.5 text-[19px] font-medium transition-colors',
+          'relative flex items-center gap-3 rounded-full px-2.5 py-2 text-[19px] font-medium transition-colors',
           forceLabels ? 'justify-start' : collapsed ? 'justify-center' : 'justify-center lg:justify-start',
           isActive
             ? 'font-bold text-navy-900 dark:text-white'
@@ -210,7 +210,7 @@ export default function LeftSidebar() {
 
   return (
     <aside className={cx('fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-white dark:border-navy-700 dark:bg-navy-950 md:flex', collapsed ? 'w-[76px]' : 'w-[76px] lg:w-[264px]')} aria-label="Primary">
-      <div className={cx('flex shrink-0 pt-4', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-center px-3 lg:justify-between lg:px-5')}>
+      <div className={cx('flex shrink-0 pt-3', collapsed ? 'flex-col items-center gap-2 px-2' : 'flex-row items-center justify-center px-3 lg:justify-between lg:px-5')}>
         <span className={collapsed ? 'hidden' : 'hidden lg:block'}><Logo /></span>
         <span className={collapsed ? 'block' : 'block lg:hidden'}><Logo size={36} withWordmark={false} /></span>
         <button
@@ -271,7 +271,7 @@ export default function LeftSidebar() {
           </button>
         ) : (
           <>
-            <button onClick={openComposer} className="hidden w-full items-center justify-center gap-2 rounded-full bg-navy-900 py-3 text-[19px] font-bold text-white shadow-lift transition-colors hover:bg-navy-800 lg:flex">
+            <button onClick={openComposer} className="hidden w-full items-center justify-center gap-2 rounded-full bg-navy-900 py-2.5 text-[19px] font-bold text-white shadow-lift transition-colors hover:bg-navy-800 lg:flex">
               <Plus size={22} /> Post
             </button>
             <button onClick={openComposer} title="Post" aria-label="Post" className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-navy-900 text-white shadow-lift transition-colors hover:bg-navy-800 lg:hidden">
@@ -282,7 +282,7 @@ export default function LeftSidebar() {
       </div>
 
       {/* Profile card at the very bottom — in normal flow, never overlapping the nav. */}
-      <div className="shrink-0 border-t border-border p-2 dark:border-navy-700 lg:p-3">
+      <div className="shrink-0 border-t border-border p-2 dark:border-navy-700 lg:p-2">
         <div className="relative" ref={profileRef}>
           {profileMenuOpen && (
             <div className="absolute bottom-full left-0 z-50 mb-2 w-64 rounded-2xl border border-border bg-white p-1.5 shadow-lift dark:border-navy-700 dark:bg-navy-900" role="menu">
